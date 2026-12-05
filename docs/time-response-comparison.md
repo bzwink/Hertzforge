@@ -81,24 +81,38 @@ window marked; and the summary. Pick a row in the table to draw that station. Tu
 whole shared clock to give the window as TRAC start and TRAC end, in seconds.
 
 Apply adds a Time Response Comparison to the project: the paired traces on their shared clock,
-with the pairs, the sources and the window kept with it. Pick it in the tree and the same reading
-comes up; pick records under it to draw those stations together. In 3D the stage draws every
-station at once, time across and stations receding, the test colored by level and the model in
-gray at the same depth, each station named with its TRAC; 2D is the overlay. Scoring Window keeps a new
-window, typed or dragged by its edges on the plot. The comparison is derived from its two
-sources, so it is marked out of date when either one changes and Recompute works it out again
-from the same pairs, keeping its window; it follows a source that is renamed.
+with the pairs, the sources and the window kept with it. Pick it in the tree and its reading comes
+up: the picked station's two traces overlaid, and beside them the stage of every station at once,
+time across and stations receding, the test colored by level and the model in gray at the same
+depth, each station named with its TRAC; then the score table and the summary. Pick records under
+it to draw those stations together. The comparison is derived from its two sources, so it is
+marked out of date when either one changes and Recompute works it out again from the same pairs,
+keeping its window; it follows a source that is renamed.
+
+Scores, in the action table, is the comparison's form. TRAC start and TRAC end set the scoring
+window in seconds, kept on the comparison as they are typed or as the window's edges are dragged
+on the plot. Geometry correlation says how the scores are drawn on the geometry the comparison is
+linked with (Off, TRAC or sTRAC points, contour or smooth contour), and FEM overlay picks a finite
+element model to draw under them. A comparison linked with no geometry leaves those two settings
+off its form, and its summary says to link one.
 
 ## Scores on the geometry
 
-Pick the comparison and the test's geometry together and the Score Map draws each station as a
-point at its node, colored by its TRAC from 0 to 1 on the app's color scale; a station with no
-score is gray, and the note gives the mean over the stations scored and how many stations are not
-on the geometry. Score sTRAC colors 0 to 2, so its ideal of 1 is the middle of the scale. To see
-the scores over a finite element model of the same structure, in the same frame, pick it as FE
-model and draw a contour: each of its nodes takes the score of the station nearest it, or, smoothed,
-an inverse-distance-squared mean of every station's score, which is a station's own score on top
-of it. The model is drawn see-through under the stations and the test geometry's lines.
+Link the comparison with the test's geometry and its reading opens with the scores drawn on it,
+titled with the average: each station a point at its node, colored by its TRAC from 0 to 1 on the
+app's color scale. A station with no score is gray, the picked station is drawn larger, and the
+note gives the mean over the stations scored and how many stations are not on the geometry. sTRAC
+is colored about its ideal of 1, out to the station farthest from 1 and never narrower than 0.95
+to 1.05, so a set of gains close to 1 still shows which stations are off. Click a station to draw
+its traces; a node that holds more than one station steps to the next on each click.
+
+A finite element model of the same structure, in the same frame, picked as FEM overlay, is drawn
+gray and see-through under the points. A contour colors the model instead: each of its nodes takes
+the score of the station nearest it, or, smoothed, an inverse-distance-squared mean of every
+station's score, which is a station's own score on top of it. The model is drawn see-through under
+the stations and the test geometry's lines. With no FEM overlay a contour is drawn on the test
+geometry itself, if it has faces. Picking the comparison and a geometry together draws the same
+scores with the Score Map.
 
 ## From a script
 

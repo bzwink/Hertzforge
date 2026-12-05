@@ -543,10 +543,10 @@ def _alone(project: Any, name: str, picks: list[int],
     from hertzforge.core.data import TimeComparison
 
     if isinstance(obj, TimeComparison):
-        # its scores, and the stations picked under it in the tree drawn over each other
+        # its scores on its geometry, the stations picked under it in the tree drawn over each
+        # other, and every station on the stage
         return _run(project, 'project.time_comparison', comparison=name,
-                    records=_runs(sorted(set(picks))) if picks else '',
-                    flat=bool({**PREFS, **(prefs or {})}['flat'])), []
+                    records=_runs(sorted(set(picks))) if picks else ''), []
     if _is_data(obj):
         prefs = {**PREFS, **(prefs or {})}
         component = prefs['component']
@@ -1695,8 +1695,8 @@ def _offers(project: Any, objects: list[str], prefs: dict[str, Any],
     from hertzforge.core.data import TimeComparison
     from hertzforge.core.shapes import ShapeSet
 
-    # a time comparison takes the bar's 3D and 2D, its stage and its overlay, and no component
-    compared = [name for name in objects if isinstance(project[name], TimeComparison)]
+    # a time comparison draws its overlay and its stage together, so it takes neither the bar's
+    # 3D and 2D nor a component
     data = [project[name] for name in objects if _is_data(project[name])
             and not isinstance(project[name], TimeComparison)]
     sets = [name for name in objects if isinstance(project[name], ShapeSet)]
@@ -1757,7 +1757,7 @@ def _offers(project: Any, objects: list[str], prefs: dict[str, Any],
                         and _picked_channels(objects, records or {}, table) is None else []),
         'sensors': bool(placed),
         'projection': apart,
-        'flat': bool(data) or bool(compared),
+        'flat': bool(data),
         # an object with warning and abort limits to draw on the 2-D plot, or leave off
         'limits': any(bool(getattr(obj, 'limits', None)) for obj in data),
         'complex': any(getattr(obj, 'abscissa_dim', '') == 'frequency'

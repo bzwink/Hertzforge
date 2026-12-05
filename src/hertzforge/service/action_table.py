@@ -105,7 +105,9 @@ LIVE = frozenset({'project.set_averaging', 'project.set_projection',
 #: readings whose form has no Apply either: drawn as the form opens and again after each change,
 #: since running them changes nothing. Live rows that carry `shows`
 SHOWN_LIVE = frozenset({'project.wavelet', 'project.color_element_shapes',
-                        'project.play_element_shapes', 'project.shocks', 'project.cmif'})
+                        'project.play_element_shapes', 'project.shocks', 'project.cmif',
+                        # a comparison's Scores: it keeps a window only when it is changed
+                        'project.set_time_comparison_window'})
 #: readings of one record that ask which, by name, when more than one is in play: the records
 #: picked under the object, or all of them when it is picked whole
 CHOOSES_RECORD = frozenset({'project.wavelet'})
@@ -390,7 +392,9 @@ def defaults(project: Any, kinds: list[str], names: list[str],
         if kind in ('channel_table', 'matched_modes'):
             return ['Table']
         if kind == 'time_comparison':
-            return ['Scores']
+            # its Scores row is its form (`project.set_time_comparison_window`), which draws
+            # the same reading
+            return []
         return [] if kind in NO_VIEW else ['Plot']
     if len(kinds) == 2:
         joint = JOINT.get(tuple(sorted(kinds)))  # type: ignore[arg-type]
@@ -945,6 +949,16 @@ def _current(project: Any, chosen: list[Chosen], records: dict[str, list[int]],
             fill.update(_averaging_fill(project, fill.get('source')))
         if op.id == 'project.set_truncation':
             fill.update(_truncation_fill(project, fill.get('source')))
+        if op.id == 'project.set_time_comparison_window':
+            from .ops_time_compare import linked_geometry
+
+            # the form opens on the window the comparison holds and is drawn at once with it,
+            # before the settings it would otherwise read could reach it
+            held = project[fill['source']]
+            fill.update({'start': repr(held.start), 'stop': repr(held.stop)})
+            if linked_geometry(project, fill['source']) is None:
+                # no geometry to draw the scores on: the reading says to link one
+                more['omit'] = [*more.get('omit', []), 'correlation', 'fem']
         if op.id == 'project.set_filter':
             fill.update(_filter_fill(project, fill.get('source')))
         if op.id == 'project.set_shock':

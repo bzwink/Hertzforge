@@ -13,9 +13,12 @@ file is a history of its own and each file's histories are a group. Swap
 makes the second set the test.
 
 Save adds the comparison to the project (`Project.compare_time_histories`).
-A saved comparison picked in the tree draws the same reading, the stations
-picked under it overlaid, and Scoring Window keeps a new window on it,
-also by dragging the window's edges on the plot.
+A saved comparison picked in the tree draws the same reading with every
+station on the 3-D stage beside the overlay, and its scores on the
+geometry it is linked with. Its Scores form keeps a new scoring window on
+it (typed, or dragged by the window's edges on the plot), chooses how the
+scores are drawn on the geometry and over which finite element model, and
+a station is picked by its row or by clicking it on the geometry.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from .waterfalls import unit_text
 TEST = Param('first', 'Test', 'enum', options_from='objects:time_history')
 MODEL = Param('second', 'Model', 'enum', options_from='objects:time_history')
 COMPARISON = Param('comparison', 'Comparison', 'enum', options_from='objects:time_comparison')
-#: the comparison Scoring Window keeps a window on: `source`, so its fields open on the window
+#: the comparison its Scores form keeps a window on: `source`, so its fields open on the window
 #: it holds (`Param.setting`)
 WINDOWED = Param('source', 'Comparison', 'enum', options_from='objects:time_comparison')
 WHOLE = Param('whole', 'Score the whole shared clock', 'boolean', default=True)
@@ -61,8 +64,18 @@ COLUMN = Param('column', 'Column', 'string', default='second')
 VALUE = Param('value', 'Value', 'string', default='')
 IDS = Param('ids', 'Pairs, as 1-3, 7', 'string', default='')
 STATIONS = Param('records', 'Records (blank: all)', 'string', default='')
-#: the bar's 2D: the picked stations overlaid; otherwise every station on the 3-D stage
-FLAT = Param('flat', 'Overlay (else the stage)', 'boolean', default=True, in_view=True)
+#: a station's node, from a click on the geometry: its station is drawn, and a node that holds
+#: more than one steps to the next on each click
+NODE = Param('node', 'Station node', 'string', default='', in_view=True)
+#: how the scores are drawn on the geometry the comparison is linked with
+CORRELATIONS = (Option('off', 'Off'),
+                Option('trac_points', 'TRAC points'), Option('strac_points', 'sTRAC points'),
+                Option('trac_contour', 'TRAC contour'), Option('strac_contour', 'sTRAC contour'),
+                Option('trac_smooth', 'TRAC smooth contour'),
+                Option('strac_smooth', 'sTRAC smooth contour'))
+CORRELATION = Param('correlation', 'Geometry correlation', 'enum', default='trac_points',
+                    options=CORRELATIONS)
+FEM = Param('fem', 'FEM overlay', 'enum', options_from='objects:geometry', default='')
 
 #: the stations a saved comparison overlays at once when several are picked
 DRAWN = 6
@@ -145,13 +158,13 @@ def comparison_stage(data: Any, rows: list[dict], labels: tuple[str, str],
 
 def comparison_views(title: str, data: Any, stations: list[int], labels: tuple[str, str], *,
                      select: dict[str, Any] | None = None,
-                     drag: dict[str, Any] | None = None, flat: bool = True) -> list[dict]:
+                     drag: dict[str, Any] | None = None) -> list[dict]:
     """The reading of a comparison, saved or not: the picked stations'
-    traces overlaid with the scoring window marked, the score table, and
-    the summary. `labels` name the test's side and the model's,
-    `select` is what picking a table row runs, `drag` what dragging the
-    window's edges runs. Without `flat` the stage of every station
-    (`comparison_stage`) takes the overlay's place."""
+    traces overlaid with the scoring window marked, every station on the
+    3-D stage (`comparison_stage`), the score table, and the summary.
+    `labels` name the test's side and the model's, `select` is what
+    picking a table row runs, `drag` what dragging the window's edges
+    runs."""
     from hertzforge.core.time_compare import scores
 
     rows = scores(data)
@@ -201,8 +214,8 @@ def comparison_views(title: str, data: Any, stations: list[int], labels: tuple[s
     else:
         summary.append(v.row('Mean TRAC', 'not read: no station could be scored', None, 'warn'))
     summary.append(v.row('Note', NOTHING_FITTED, None, 'info'))
-    shown = plot if flat else comparison_stage(data, rows, labels, stations)
-    return [shown, table, v.reading(f'{title}: {first} against {second}', summary)]
+    return [plot, comparison_stage(data, rows, labels, stations), table,
+            v.reading(f'{title}: {first} against {second}', summary)]
 
 
 def _names(text: str) -> list[str]:
@@ -259,7 +272,8 @@ def compare_time_histories(project: Any, params: dict[str, Any]) -> list[dict]:
         except (ValueError, TypeError) as error:
             raise refused(str(error)) from None
         return time_comparison(project, {'comparison': name, 'station': params['station'],
-                                         'records': '', 'flat': True})
+                                         'records': '', 'node': '',
+                                         'correlation': CORRELATION.default, 'fem': ''})
     try:
         made = compare(histories, records=records or None, pairs=pairs, **window)
     except (ValueError, TypeError) as error:
@@ -269,29 +283,104 @@ def compare_time_histories(project: Any, params: dict[str, Any]) -> list[dict]:
     return comparison_views('Preview', made, [params['station'] - 1], labels, select=select)
 
 
-def time_comparison(project: Any, params: dict[str, Any]) -> list[dict]:
-    """`project.time_comparison`: a saved comparison's reading, the
-    station picked in its table or the stations picked under it in the
-    tree drawn (each station is two records, the test's and the
-    model's)."""
+def _comparison(project: Any, name: str) -> Any:
     from hertzforge.core.data import TimeComparison
 
-    name = params['comparison']
     data = project[name]
     if not isinstance(data, TimeComparison):
         raise refused(f'{name} is not a time comparison')
+    return data
+
+
+def _node_of(data: Any, k: int) -> int | None:
+    from hertzforge.core.data import parse_dof
+
+    return parse_dof(data.response_dof[2 * k])[0]
+
+
+def linked_geometry(project: Any, name: str) -> str | None:
+    """The geometry a comparison's scores are drawn on: the first in its
+    group that holds a station's node, else None."""
+    from hertzforge.core.geometry import Geometry
+    from hertzforge.core.time_compare import station_positions
+
+    data = project[name]
+    for member in project.object_group_of(name) or ():
+        held = project.get(member)
+        if isinstance(held, Geometry) and station_positions(data, held)[1]:
+            return member
+    return None
+
+
+def _picked_node(data: Any, node: str, station: int) -> int:
+    """The station a click on node `node` draws: the first scored at that
+    node, or the next after `station` when it is one of them, so a node
+    that holds several steps through them."""
+    try:
+        wanted = int(node)
+    except ValueError:
+        raise refused(f'{node!r} is not a node number') from None
+    at = [k for k in range(len(data.pairs)) if _node_of(data, k) == wanted]
+    if not at:
+        raise refused(f'no station of the comparison is at node {wanted}')
+    return at[(at.index(station) + 1) % len(at)] if station in at else at[0]
+
+
+def scores_reading(project: Any, name: str, params: dict[str, Any], op: str,
+                   base: dict[str, Any]) -> list[dict]:
+    """A saved comparison's Scores: its scores on the geometry it is
+    linked with as `params['correlation']` says (`score_map`), over the
+    FEM overlay when one is picked, then its reading (`comparison_views`).
+    `op` with `base` is what a row picked in the table, a station clicked
+    on the geometry and the window dragged on the plot run, so each keeps
+    the settings the reading was drawn with."""
+    data = _comparison(project, name)
     picked = picked_records(project, name, params['records'])
     stations = (sorted({i // 2 for i in picked}) if picked
                 else [params['station'] - 1])
+    if params['node']:
+        stations = [_picked_node(data, params['node'], stations[0])]
+    current = stations[0] if 0 <= stations[0] < len(data.pairs) else 0
+    correlation, fem = params['correlation'], params['fem']
+    geometry = linked_geometry(project, name)
+    if fem and correlation == 'off':
+        raise refused('the FEM overlay is drawn under the scores: pick a Geometry correlation, '
+                      'or set FEM overlay to none')
+    if fem and geometry is None:
+        raise refused('the FEM overlay is drawn under the stations on the test\'s geometry: '
+                      'link the comparison with that geometry first')
+    held = {**base, 'station': current + 1, 'node': ''}
     try:
-        return comparison_views(
-            name, data, stations, labels_of(project, data), flat=params['flat'],
-            select={'op': 'project.time_comparison',
-                    'params': {'comparison': name, 'flat': params['flat']}},
+        views = comparison_views(
+            name, data, stations, labels_of(project, data),
+            select={'op': op, 'params': {**base, 'node': ''}},
             drag=v.dragging('project.set_time_comparison_window',
-                            {'source': name, 'station': stations[0] + 1}, 'start', 'stop'))
+                            {'source': name, 'correlation': correlation, 'fem': fem,
+                             'station': current + 1}, 'start', 'stop'))
     except ValueError as error:
         raise refused(str(error)) from None
+    if correlation == 'off':
+        return views
+    if geometry is None:
+        summary = views[-1]['rows']
+        summary.insert(-1, v.row('Geometry correlation', 'not drawn: link the comparison with '
+                                 'the test\'s geometry to draw its scores on it', None, 'info'))
+        return views
+    score, draw = correlation.split('_')
+    shown = score_map(project, name, geometry, score,
+                      {'points': 'points', 'contour': 'nearest', 'smooth': 'smooth'}[draw], fem,
+                      current=current, pick=(op, held))
+    return [shown, *views]
+
+
+def time_comparison(project: Any, params: dict[str, Any]) -> list[dict]:
+    """`project.time_comparison`: a saved comparison's Scores
+    (`scores_reading`) with its window as kept, the station picked in its
+    table or on its geometry, or the stations picked under it in the tree,
+    drawn (each station is two records, the test's and the model's)."""
+    name = params['comparison']
+    base = {'comparison': name, 'correlation': params['correlation'], 'fem': params['fem']}
+    return scores_reading(project, name, params, 'project.time_comparison', base)
 
 
 def _record_labels(project: Any, names: list[str]) -> dict[str, tuple[str, int]]:
@@ -404,13 +493,18 @@ DRAW = Param('draw', 'Draw', 'enum', default='points',
              options=(Option('points', 'Points at the stations'),
                       Option('nearest', 'Contour on the FE model, nearest station'),
                       Option('smooth', 'Contour on the FE model, smoothed')))
-FEM = Param('fem', 'FE model', 'enum', options_from='objects:geometry', default='')
-#: the color scale of each score: TRAC is 0 to 1; sTRAC's ideal is 1, the middle of 0 to 2
-SCALES = {'trac': (0.0, 1.0), 'strac': (0.0, 2.0)}
-#: a station drawn without a score, and the test geometry's lines over a contour
+#: a station drawn without a score, the FE model under points, and the test geometry's lines
+#: over a contour
 UNSCORED = (140, 140, 140)
 #: how see-through a contour's model is, so the stations over it show
 CONTOUR_OPACITY = 0.6
+#: the narrowest sTRAC scale, either side of its ideal of 1, so a set of near-perfect gains is
+#: not stretched across the whole scale by its scatter
+STRAC_SPAN = 0.05
+#: a station's point, and the picked station's, drawn larger so the table, the traces and the
+#: geometry agree on which is current
+POINT_SIZE = 14
+PICKED_SIZE = 24
 
 
 def _viridis(values: np.ndarray, low: float, high: float) -> np.ndarray:
@@ -426,93 +520,153 @@ def _viridis(values: np.ndarray, low: float, high: float) -> np.ndarray:
     return np.round(stops[lower] * (1 - frac) + stops[lower + 1] * frac).astype(np.uint8)
 
 
-def time_comparison_map(project: Any, params: dict[str, Any]) -> list[dict]:
-    """`project.time_comparison_map`: a saved comparison's scores on the
-    test's geometry, each station a point at its node colored by its TRAC
-    or sTRAC, or carried onto a finite element model as a see-through
-    contour under the stations (`core.time_compare.spread_scores`, the
-    nearest station's score or an inverse-distance-squared mean), with the
-    mean over the stations drawn in the note."""
-    from hertzforge.core.data import TimeComparison
+def score_scale(key: str, values: np.ndarray) -> tuple[float, float]:
+    """The color scale of a score: TRAC 0 to 1; sTRAC centered on its
+    ideal of 1, out to the largest distance from 1 of `values` (the scored
+    stations), never narrower than `STRAC_SPAN`."""
+    if key == 'trac':
+        return 0.0, 1.0
+    finite = values[np.isfinite(values)]
+    span = max(float(np.abs(finite - 1.0).max()) if len(finite) else 0.0, STRAC_SPAN)
+    return 1.0 - span, 1.0 + span
+
+
+def _stations_first(view: dict, where: np.ndarray, ids: list[int]) -> None:
+    """Put the stations' nodes in front of `view`'s own, so a click picks
+    among them (`views.picking` reads the first rows), every index into
+    the nodes moved past them."""
+    count = len(where)
+    view['nodes'] = np.ascontiguousarray(
+        np.vstack([where, np.asarray(view['nodes'], dtype=float).reshape(-1, 3)]), np.float32)
+    for held in (view, view.get('element_colors') or {}):
+        for key in ('triangles', 'lines'):
+            if key in held and len(held[key]):
+                held[key] = (np.asarray(held[key], np.int64) + count).astype(np.uint32)
+    view['node_ids'] = np.asarray(ids, np.uint32)
+
+
+def score_map(project: Any, name: str, geometry_name: str, key: str, draw: str, fem: str, *,
+              current: int | None = None,
+              pick: tuple[str, dict[str, Any]] | None = None) -> dict:
+    """A saved comparison's TRAC or sTRAC (`key`) on the test's geometry:
+    each station a point at its node colored by its score, over the FE
+    model `fem` drawn gray and see-through when one is named; or carried
+    onto `fem` (the test's geometry when '') as a see-through contour
+    under the stations (`core.time_compare.spread_scores`, the nearest
+    station's score with `draw` 'nearest' or an inverse-distance-squared
+    mean with 'smooth'). Titled with the mean over the stations. The
+    station `current` is drawn larger, and with `pick` (an operation and
+    its params) a click on a station runs it with the station's `node`."""
     from hertzforge.core.time_compare import scores, spread_scores, station_positions
 
     from .mesh import drawn_mesh
     from .ops_geometry import _drawn
     from .show import _home
 
-    name, geometry_name = params['comparison'], params['geometry']
-    data = project[name]
-    if not isinstance(data, TimeComparison):
-        raise refused(f'{name} is not a time comparison')
-    if params['draw'] == 'points' and params['fem']:
-        raise refused('points are drawn on the test geometry alone; leave FE model blank, or '
-                      'draw a contour')
-    if params['draw'] != 'points' and not params['fem']:
-        raise refused('pick the FE model the contour is drawn on')
+    data = _comparison(project, name)
     rows = scores(data)
-    key, label = params['score'], 'TRAC' if params['score'] == 'trac' else 'sTRAC'
-    where, found = station_positions(data, project[geometry_name])
+    label = 'TRAC' if key == 'trac' else 'sTRAC'
+    test = project[geometry_name]
+    where, found = station_positions(data, test)
     if not found:
         raise refused(f'none of the stations\' nodes is in {geometry_name}: link the '
                       f'comparison with the test\'s geometry')
     values = np.array([np.nan if rows[k][key] is None else rows[k][key] for k in found])
     scored = np.isfinite(values)
-    low, high = SCALES[key]
+    low, high = score_scale(key, values)
     colors = np.tile(np.asarray(UNSCORED, np.uint8), (len(found), 1))
     colors[scored] = _viridis(values[scored], low, high)
-    stations = {'xyz': np.ascontiguousarray(where, np.float32), 'colors': colors, 'size': 14}
-    if params['draw'] == 'points':
-        view = _drawn(f'{label} of {name} on {geometry_name}', project[geometry_name])
+    title = (f'Average {label}: {float(values[scored].mean()):.3f}' if scored.any()
+             else f'No station has a {label}')
+    drawn_on = fem or geometry_name
+    if draw == 'points' and not fem:
+        view = _drawn(title, test)
         view.pop('element_colors', None)
     else:
-        fem = project[params['fem']]
-        view = _drawn(f'{label} of {name} on {params["fem"]}', fem)
-        if not scored.any():
-            raise refused('no station has a score to draw a contour from')
-        held = spread_scores(where[scored], values[scored],
-                             np.asarray(fem.node_xyz, dtype=float).reshape(-1, 3),
-                             smooth=params['draw'] == 'smooth')
+        view = _drawn(title, project[drawn_on])
         triangles = np.asarray(view.get('triangles', np.zeros((0, 3))), dtype=np.int64)
-        triangles = triangles[(triangles < len(held)).all(axis=1)]
+        if draw == 'points':
+            tinted = np.tile(np.asarray(UNSCORED, np.uint8), (len(triangles), 1))
+        else:
+            if not scored.any():
+                raise refused('no station has a score to draw a contour from')
+            surface = project[drawn_on]
+            held = spread_scores(where[scored], values[scored],
+                                 np.asarray(surface.node_xyz, dtype=float).reshape(-1, 3),
+                                 smooth=draw == 'smooth')
+            triangles = triangles[(triangles < len(held)).all(axis=1)]
+            tinted = _viridis(held[triangles].mean(axis=1), low, high)
         if not len(triangles):
-            raise refused(f'{params["fem"]} has no faces to draw a contour on')
+            raise refused(f'{drawn_on} has no faces to draw a contour on' if fem else
+                          f'{drawn_on} has no faces to draw a contour on: pick the FEM '
+                          f'overlay the contour is drawn on')
         view['element_colors'] = {
-            'triangles': triangles.astype(np.uint32),
-            'triangle_colors': _viridis(held[triangles].mean(axis=1), low, high),
+            'triangles': triangles.astype(np.uint32), 'triangle_colors': tinted,
             'lines': np.zeros((0, 2), np.uint32), 'line_colors': np.zeros((0, 3), np.uint8)}
         view['opacity'] = CONTOUR_OPACITY
-        # the test geometry's lines over the contour, so the stations read on their structure
-        test = project[geometry_name]
-        used, _triangles, lines = drawn_mesh(test)
-        xyz = np.asarray(test.node_xyz, dtype=float).reshape(-1, 3)
-        if len(lines):
-            ends = xyz[used[lines].reshape(-1)]
-            view['segments'] = [{'xyz': np.ascontiguousarray(ends, np.float32),
-                                 'color': list(UNSCORED)}]
-    view['points'] = [*view.get('points', []), stations]
+        if fem:
+            # the test geometry's lines over the model, so the stations read on their structure
+            used, _triangles, lines = drawn_mesh(test)
+            xyz = np.asarray(test.node_xyz, dtype=float).reshape(-1, 3)
+            if len(lines):
+                ends = xyz[used[lines].reshape(-1)]
+                view['segments'] = [{'xyz': np.ascontiguousarray(ends, np.float32),
+                                     'color': list(UNSCORED)}]
+    layers = [{'xyz': np.ascontiguousarray(where, np.float32), 'colors': colors,
+               'size': POINT_SIZE}]
+    if current in found:
+        at = found.index(current)
+        layers.append({'xyz': np.ascontiguousarray(where[at:at + 1], np.float32),
+                       'colors': colors[at:at + 1], 'size': PICKED_SIZE})
+    view['points'] = [*view.get('points', []), *layers]
     said = (f'Mean {label} {float(values[scored].mean()):.3f} over {int(scored.sum())} '
             f'station{"s" * (int(scored.sum()) != 1)}' if scored.any() else
             f'No station has a {label}')
-    said += f'; colored from {low:g} (purple) to {high:g} (yellow), unscored gray'
+    said += f'; colored from {low:.3g} (purple) to {high:.3g} (yellow), unscored gray'
     missing = len(rows) - len(found)
     if missing:
         said += f'; {missing} station{"s" * (missing != 1)} not on {geometry_name}'
     view['note'] = said + '.'
+    if pick is not None:
+        # one row a node, since a click picks a node and the service steps through its stations
+        nodes: list[int] = []
+        rows_at: list[int] = []
+        for at, k in enumerate(found):
+            node = int(_node_of(data, k))
+            if node not in nodes:
+                nodes.append(node)
+                rows_at.append(at)
+        _stations_first(view, where[rows_at], nodes)
+        view['pick'] = v.picking(pick[0], pick[1], 'nodes',
+                                 'Click a station to draw its traces', ids=nodes, count=1,
+                                 param='node')
     _home(project, [view], [geometry_name])
-    return [view]
+    return view
+
+
+def time_comparison_map(project: Any, params: dict[str, Any]) -> list[dict]:
+    """`project.time_comparison_map`: a saved comparison's scores on the
+    test's geometry (`score_map`), as points or a contour on an FE model,
+    with the mean over the stations."""
+    return [score_map(project, params['comparison'], params['geometry'], params['score'],
+                      params['draw'], params['fem'])]
 
 
 def set_time_comparison_window(project: Any, params: dict[str, Any]) -> list[dict]:
-    """`project.set_time_comparison_window`: a new scoring window kept on a
-    saved comparison (`Project.set_time_comparison_window`), and its
-    reading over it."""
+    """`project.set_time_comparison_window`: a saved comparison's Scores
+    form. A scoring window other than the one it holds is kept on it
+    (`Project.set_time_comparison_window`), and its Scores are drawn
+    (`scores_reading`) with the settings the form holds."""
     name = params['source']
-    try:
-        project.set_time_comparison_window(name, params['start'], params['stop'])
-    except (ValueError, TypeError) as error:
-        raise refused(str(error)) from None
-    return time_comparison(project, {'comparison': name, 'station': params['station'],
-                                     'records': '', 'flat': True})
+    data = _comparison(project, name)
+    if (params['start'], params['stop']) != (data.start, data.stop):
+        try:
+            project.set_time_comparison_window(name, params['start'], params['stop'])
+        except (ValueError, TypeError) as error:
+            raise refused(str(error)) from None
+    base = {'source': name, 'start': data.start, 'stop': data.stop,
+            'correlation': params['correlation'], 'fem': params['fem']}
+    return scores_reading(project, name, params, 'project.set_time_comparison_window', base)
 
 
 OPERATIONS = (
@@ -524,21 +678,28 @@ OPERATIONS = (
                 '(an imported file\'s each). Save adds the comparison.',
         params=(TEST, MODEL, picks_param('first'), picks_param('second'), FIRST_MORE,
                 SECOND_MORE, SWAP, PAIRING, WHOLE, START, STOP, STATION, KEEP),
-        outputs=('spectrum', 'table', 'reading'), run=compare_time_histories, commits='keep',
+        outputs=('spectrum', 'waterfall', 'table', 'reading'), run=compare_time_histories,
+        commits='keep',
         opens_previewed=True),
     Operation(
         id='project.time_comparison', title='Time Comparison', workspace='transient',
-        summary='A saved time comparison: its scores, and the stations picked drawn over '
-                'each other.',
-        params=(COMPARISON, STATION, STATIONS, FLAT),
-        outputs=('spectrum', 'waterfall', 'table', 'reading'),
+        summary='A saved time comparison: its scores on the geometry it is linked with, the '
+                'stations picked drawn over each other, every station on the stage, and the '
+                'score table.',
+        params=(COMPARISON, STATION, STATIONS, NODE, CORRELATION, FEM),
+        outputs=('shape3d', 'spectrum', 'waterfall', 'table', 'reading'),
         run=time_comparison),
     Operation(
-        id='project.set_time_comparison_window', title='Scoring Window', workspace='transient',
-        summary='The window a saved time comparison is scored over, in seconds inside its '
-                'shared clock, typed or dragged on the plot.',
-        params=(WINDOWED, WINDOW_START, WINDOW_STOP, STATION),
-        outputs=('spectrum', 'table', 'reading'), run=set_time_comparison_window, edits=True),
+        id='project.set_time_comparison_window', title='Scores', workspace='transient',
+        summary='A saved time comparison\'s scores: the window they are scored over, in '
+                'seconds inside its shared clock, typed or dragged on the plot; how they are '
+                'drawn on the geometry the comparison is linked with, as points or a contour; '
+                'and the finite element model drawn under them. A station is picked by its '
+                'row or by clicking it on the geometry.',
+        params=(WINDOWED, WINDOW_START, WINDOW_STOP, CORRELATION, FEM, STATION, STATIONS,
+                NODE),
+        outputs=('shape3d', 'spectrum', 'waterfall', 'table', 'reading'),
+        run=set_time_comparison_window),
     Operation(
         id='project.edit_time_comparison_pairs', title='Edit Pairs', workspace='transient',
         summary='A saved time comparison\'s pairs as a table: each cell picks another record '
@@ -559,8 +720,9 @@ OPERATIONS = (
     Operation(
         id='project.time_comparison_map', title='Score Map', workspace='transient',
         summary='A saved time comparison\'s TRAC or sTRAC drawn on the test\'s geometry, a '
-                'colored point at each station, or as a see-through contour on a finite '
-                'element model under them, with the mean over the stations.',
+                'colored point at each station over a finite element model when one is named, '
+                'or as a see-through contour on that model under them, with the mean over the '
+                'stations.',
         params=(COMPARISON, TEST_GEOMETRY, SCORE, DRAW, FEM), outputs=('shape3d',),
         run=time_comparison_map),
 )

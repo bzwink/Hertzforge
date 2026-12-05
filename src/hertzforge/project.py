@@ -12167,6 +12167,7 @@ _JOURNALED_VERBS = (
     'transform', 'expand', 'project_onto_basis', 'set_projection', 'expand_modes',
     'match_modes',
     'extract_sine', 'refresh', 'refresh_stale', 'work_up',
+    'compare_time_histories', 'set_time_comparison_window', 'set_time_comparison_pairs',
     'generate_report', 'report_features', 'report_section',
     'report_test_date', 'predict', 'report_prediction', 'export_report',
     'index_file', 'unindex_file', 'verify_data_index', 'report_check_block',

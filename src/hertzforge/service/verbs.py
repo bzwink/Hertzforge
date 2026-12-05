@@ -62,7 +62,7 @@ VERBS = {f'project.{name}': verb for name, verb in {
     'signal_to_noise': 'SNR', 'rms_signal_to_noise': 'RMS SNR', 'signature': 'Signature',
     'matrix_comparison': 'Matrix', 'srs_error': 'SRS Error', 'srs_points': 'Points Rule',
     'waveform_error': 'Waveform Error', 'replication_segments': 'Segments',
-    'compare_time_histories': 'TRAC Overlay', 'set_time_comparison_window': 'Scoring Window',
+    'compare_time_histories': 'TRAC Overlay', 'set_time_comparison_window': 'Scores',
     'edit_time_comparison_pairs': 'Edit Pairs',
     'time_comparison_map': 'Score Map',
     'save_as': 'Export', 'rattlesnake_preview': 'Preview Run',
