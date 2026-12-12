@@ -90,6 +90,12 @@ pub enum TripKind {
         abort_lines: usize,
         /// Worst signed dB deviation among the abort breaches.
         worst_db: f64,
+        /// The drive ceiling (V rms) when it held the drive down on the loop
+        /// that tripped: the response fell short of the reference because the
+        /// drive was not allowed to rise, not because the control did not act.
+        /// `None` when the ceiling did not act.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ceiling_held_vrms: Option<f64>,
     },
     /// A tri-field kinematic abort on a control/monitor channel (the runtime side of
     /// feasibility; reactive on the raw channels).

@@ -492,7 +492,7 @@ fn phase_label(s: RunState) -> &'static str {
 pub fn describe_trip(t: &TripRecord) -> String {
     let at = format!("at {:.1} dB, control loop {}", t.at_level_db, t.at_loop);
     match &t.kind {
-        TripKind::Envelope { abort_lines, worst_db } => format!(
+        TripKind::Envelope { abort_lines, worst_db, .. } => format!(
             "envelope abort: {abort_lines} lines outside the abort limits (worst {worst_db:+.1} dB) {at}"
         ),
         TripKind::Kinematic { channel_index, axis, value, limit, .. } => format!(

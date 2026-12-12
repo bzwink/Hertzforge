@@ -140,7 +140,12 @@ export function tripFacts(trip: Trip): { label: string; value: string }[] {
 	];
 	switch (trip.kind) {
 		case 'envelope':
-			return [{ label: 'Lines outside the abort band', value: String(trip.abort_lines) }, { label: 'Worst line', value: db(trip.worst_db) }, ...common];
+			return [
+				{ label: 'Lines outside the abort band', value: String(trip.abort_lines) },
+				{ label: 'Worst line', value: db(trip.worst_db) },
+				...(trip.drive_ceiling_vrms === undefined ? [] : [{ label: 'Drive held at ceiling', value: `${formatNumber(trip.drive_ceiling_vrms, 4)} V rms` }]),
+				...common
+			];
 		case 'kinematic':
 			return [
 				{ label: 'Axis', value: AXIS_WORDS[trip.axis] ?? trip.axis },

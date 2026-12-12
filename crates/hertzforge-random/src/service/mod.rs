@@ -448,6 +448,8 @@ pub struct RandomService {
     /// The drive-PSD ceiling the notch applied last loop (`+inf` where unlimited).
     /// The envelope's low side follows it on the lines it held down.
     notch_ceiling: Vec<f64>,
+    /// The drive ceiling scaled the drive down on the last loop.
+    drive_held_at_ceiling: bool,
     /// Lines each limit profile held down last loop, in `limit_profiles` order:
     /// the log says when a limit starts and stops binding.
     limit_binding: Vec<usize>,
@@ -688,6 +690,7 @@ impl RandomService {
             trust_release: trust::TrustRelease::default(),
             notch_mask: Vec::new(),
             notch_ceiling: Vec::new(),
+            drive_held_at_ceiling: false,
             limit_binding: Vec::new(),
             divergence_streak: 0,
             last_composite_psd: None,
@@ -1086,6 +1089,7 @@ impl RandomService {
 
         self.notch_mask = vec![false; self.loop_cfg.nbins()];
         self.notch_ceiling = Vec::new();
+        self.drive_held_at_ceiling = false;
         self.limit_binding = Vec::new();
         self.transition(RunState::SysId);
         Ok(())
@@ -2646,7 +2650,10 @@ impl RandomService {
             .first()
             .unwrap_or(&self.cfg.schedule.start_db);
         let hi = self.cfg.schedule.full_db();
-        let target = (self.schedule_level_db + delta_db).clamp(lo, hi);
+        // From the level last commanded, not from where a ramp has walked to: a
+        // step in the soft start's climb, or a second step before the first has
+        // arrived, adds to what the operator asked for.
+        let target = (self.level_target_db + delta_db).clamp(lo, hi);
         self.set_schedule_level(target, false);
         // A manual step below full drops back to Engaged; at full it is FullLevel.
         if target >= hi - 1e-9 {
@@ -2761,7 +2768,7 @@ impl RandomService {
             .projected(self.loop_cfg.segment_seconds())
             .max(base_db);
         let lift = 10f64.powf((peak_db - base_db) / 20.0);
-        self.clamp_drive_vrms_at(&mut drive_psd, lift);
+        self.drive_held_at_ceiling = self.clamp_drive_vrms_at(&mut drive_psd, lift);
         let realized_vrms = Self::psd_vrms(&drive_psd, df) * lift;
         if let Some(abort_v) = self.cfg.drive_abort_vrms {
             if realized_vrms >= abort_v {
@@ -3305,7 +3312,8 @@ impl RandomService {
     /// Scales the whole PSD down uniformly if over-ceiling (a per-bin clamp would distort
     /// the shape; a uniform scale preserves it, which is the physical drive-limit
     /// behavior).
-    fn clamp_drive_vrms_at(&self, drive_psd: &mut [f64], lift: f64) {
+    /// Returns whether the ceiling acted.
+    fn clamp_drive_vrms_at(&self, drive_psd: &mut [f64], lift: f64) -> bool {
         let vrms = Self::psd_vrms(drive_psd, self.df_hz) * lift.max(1.0);
         let ceiling = self.cfg.drive_ceiling_vrms;
         if vrms > ceiling && vrms > 0.0 {
@@ -3313,7 +3321,16 @@ impl RandomService {
             for p in drive_psd.iter_mut() {
                 *p *= scale2;
             }
+            return true;
         }
+        false
+    }
+
+    /// The ceiling to name on an envelope trip: the drive ceiling when it held
+    /// the drive down on the loop that tripped.
+    fn ceiling_held_vrms(&self) -> Option<f64> {
+        self.drive_held_at_ceiling
+            .then_some(self.cfg.drive_ceiling_vrms)
     }
 
     /// Check the composite measured PSD against the frequency-domain envelope. An
@@ -3360,6 +3377,7 @@ impl RandomService {
                 self.abort(TripKind::Envelope {
                     abort_lines: report.abort_bins.len(),
                     worst_db: worst,
+                    ceiling_held_vrms: self.ceiling_held_vrms(),
                 });
                 return false;
             }
@@ -3392,6 +3410,7 @@ impl RandomService {
                     self.abort(TripKind::Envelope {
                         abort_lines: report.abort_bins.len(),
                         worst_db: worst,
+                        ceiling_held_vrms: self.ceiling_held_vrms(),
                     });
                     return false;
                 }

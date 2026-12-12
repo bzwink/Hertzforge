@@ -2902,7 +2902,7 @@
         "at_loop": {"type": "integer", "minimum": 0}
       },
       "oneOf": [
-        {"properties": {"kind": {"const": "envelope"}, "abort_lines": {"type": "integer", "minimum": 0}, "worst_db": {"type": "number"}},
+        {"properties": {"kind": {"const": "envelope"}, "abort_lines": {"type": "integer", "minimum": 0}, "worst_db": {"type": "number"}, "drive_ceiling_vrms": {"type": "number", "description": "Present when the drive ceiling held the drive down on the loop that tripped: the response fell short because the drive could not rise. Raise the ceiling or lower the reference."}},
          "required": ["abort_lines", "worst_db"]},
         {"properties": {"kind": {"const": "kinematic"}, "channel": {"type": "integer", "minimum": 0},
                         "axis": {"enum": ["accel", "velocity", "displacement"]},

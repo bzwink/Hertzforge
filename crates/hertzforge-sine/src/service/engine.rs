@@ -2065,10 +2065,28 @@ impl SineProcessStep {
         // `STEP_SETTLE_TIME_CONSTANTS` of the filter's settling times the drive in force
         // is held (the servo must not act on the collapse) and the band, servo-fault and
         // kinematic aborts are off; the drive ceiling and the drive abort stay on.
+        let from_hz = self.last_tick_hz;
         let stepped = matches!(self.scheduler, SchedulerState::StepSine(_))
-            && self.last_tick_hz.is_finite()
-            && (f - self.last_tick_hz).abs() > 1e-9;
+            && from_hz.is_finite()
+            && (f - from_hz).abs() > 1e-9;
         self.last_tick_hz = f;
+        // The drive held across a step is the drive the OLD frequency needed. Where the
+        // identification is trusted at both frequencies it predicts the new one's
+        // (`ff_db` is the target over the plant's gain), so the held drive is moved by
+        // that ratio: on a plant whose gain rises 4 dB between steps the held drive
+        // otherwise overshoots the band once the window ends. The ratio carries the
+        // target's change too, so the target-jump scaling below is not applied again.
+        let mut step_rescaled = false;
+        if stepped {
+            if let Some((a, b)) = self
+                .feedforward
+                .as_ref()
+                .and_then(|ff| Some((ff.ff_db(from_hz)?, ff.ff_db(f)?)))
+            {
+                self.current_drive_scale *= 10f64.powf((b - a) / 20.0);
+                step_rescaled = true;
+            }
+        }
         if stepped {
             let settling_s = self.filters.first().map_or(0.0, |t| t.settling_s(f));
             let lag_s = self.tracking_lag_frames as f64 / self.fs_hz;
@@ -2127,7 +2145,7 @@ impl SineProcessStep {
         }
         self.tick_settling = settling;
 
-        if let Some(ratio) = target_jump.filter(|_| !rstd_probe) {
+        if let Some(ratio) = target_jump.filter(|_| !rstd_probe && !step_rescaled) {
             // The law sees the scaled drive as the drive in force (and follows a
             // drive the core lowered); the drive guard below still bounds it.
             self.current_drive_scale *= ratio;
@@ -2847,7 +2865,7 @@ impl SineProcessStep {
         let elapsed_test_s = match &self.scheduler {
             SchedulerState::Sweep(s) => s.elapsed_test_s(),
             SchedulerState::Dwell(d) => d.elapsed_s(),
-            SchedulerState::StepSine(s) => s.progress().step_elapsed_s,
+            SchedulerState::StepSine(s) => s.elapsed_s(),
             SchedulerState::Rstd(r) => r.dwell_elapsed_s(),
         };
         let thd = self.thd_bank.thd(

@@ -2542,7 +2542,10 @@ impl Service {
             None
         };
         match method {
-            "random.configure" => self.random_configure(conn, params).await,
+            "random.configure" => {
+                MethodError::only_params(params, &["config", "dry_run"])?;
+                self.random_configure(conn, params).await
+            }
             "random.config" => Ok(self.random_config().await),
             "mimo_random.reference.build_breakpoints"
             | "mimo_random.reference.validate"
@@ -2561,9 +2564,15 @@ impl Service {
             "mimo_sine.configure" => self.mimo_sine_configure(conn, params).await,
             "mimo_twr.configure" => self.mimo_twr_configure(conn, params).await,
             "mimo_sine.config" => Ok(self.mimo_sine_config().await),
-            "sine.configure" => self.sine_configure(conn, params).await,
+            "sine.configure" => {
+                MethodError::only_params(params, &["config", "dry_run"])?;
+                self.sine_configure(conn, params).await
+            }
             "sine.config" => Ok(self.sine_config().await),
-            "sine.profile.validate" => self.sine_profile_validate(params).await,
+            "sine.profile.validate" => {
+                MethodError::only_params(params, &["profile", "band_hz", "feasibility"])?;
+                self.sine_profile_validate(params).await
+            }
             "mixed.configure" => self.mixed_configure(conn, params).await,
             "mixed.config" => Ok(self.mixed_config().await),
             "mimo_mixed.configure" => self.mimo_mixed_configure(conn, params).await,
@@ -2680,18 +2689,33 @@ impl Service {
             "channels.set" => self.channels_set(conn, params).await,
             "channels.apply" => self.channels_apply(conn, params).await,
 
-            "random.arm" => self.random_arm(conn, params, false).await,
+            "random.arm" => {
+                MethodError::only_params(params, &["override_ack"])?;
+                self.random_arm(conn, params, false).await
+            }
             "random.start" => self.random_arm(conn, params, true).await,
             "random.proceed" => self.random_proceed(conn).await,
-            "random.level" => self.random_level(conn, params).await,
-            "random.mode" => self.random_mode(conn, params).await,
+            "random.level" => {
+                MethodError::only_params(params, &["delta_db", "to_db"])?;
+                self.random_level(conn, params).await
+            }
+            "random.mode" => {
+                MethodError::only_params(params, &["mode"])?;
+                self.random_mode(conn, params).await
+            }
             "random.stop" => self.random_end(conn, false).await,
             "random.abort" => self.random_end(conn, true).await,
             "random.reset" => self.random_reset(conn).await,
             "random.clear" => self.random_clear(conn).await,
             "random.state" => Ok(self.state_now().await),
-            "random.log" => self.random_log(params).await,
-            "random.subscribe" => self.random_subscribe(conn, params).await,
+            "random.log" => {
+                MethodError::only_params(params, &["since"])?;
+                self.random_log(params).await
+            }
+            "random.subscribe" => {
+                MethodError::only_params(params, &["default", "rate_hz", "plots"])?;
+                self.random_subscribe(conn, params).await
+            }
 
             "mimo_random.setup" => self.mimo_setup(conn, params).await,
             "mimo_random.validate" => self.mimo_validate(params).await,
@@ -2790,25 +2814,49 @@ impl Service {
             "mimo_twr.log" => self.mimo_twr_log(params).await,
             "mimo_twr.plays" => self.mimo_twr_plays(params).await,
             "mimo_twr.report" => Ok(self.mimo_twr_report().await),
-            "sine.profile.import" => self.sine_profile_import(params).await,
-            "sine.arm" => self.sine_arm(conn, params, false).await,
+            "sine.profile.import" => {
+                MethodError::only_params(params, &["path", "text"])?;
+                self.sine_profile_import(params).await
+            }
+            "sine.arm" => {
+                MethodError::only_params(params, &["override_ack"])?;
+                self.sine_arm(conn, params, false).await
+            }
             "sine.start" => self.sine_arm(conn, params, true).await,
             "sine.proceed" => self.sine_proceed(conn).await,
-            "sine.level" => self.sine_level(conn, params).await,
-            "sine.mode" => self.sine_mode(conn, params).await,
+            "sine.level" => {
+                MethodError::only_params(params, &["delta_db", "to_db"])?;
+                self.sine_level(conn, params).await
+            }
+            "sine.mode" => {
+                MethodError::only_params(params, &["mode"])?;
+                self.sine_mode(conn, params).await
+            }
             "sine.hold" => self.sine_hold(conn, true).await,
             "sine.resume" => self.sine_hold(conn, false).await,
             "sine.reverse" => self.sine_reverse(conn).await,
-            "sine.jog" => self.sine_jog(conn, params).await,
-            "sine.goto" => self.sine_goto(conn, params).await,
-            "sine.adjust" => self.sine_adjust(conn, params).await,
+            "sine.jog" => {
+                MethodError::only_params(params, &["delta_hz"])?;
+                self.sine_jog(conn, params).await
+            }
+            "sine.goto" => {
+                MethodError::only_params(params, &["hz"])?;
+                self.sine_goto(conn, params).await
+            }
+            "sine.adjust" => {
+                MethodError::only_params(params, &["key", "value"])?;
+                self.sine_adjust(conn, params).await
+            }
             "sine.stop" => self.sine_end(conn, false).await,
             "sine.abort" => self.sine_end(conn, true).await,
             "sine.reset" => self.sine_reset(conn).await,
             "sine.clear" => self.sine_clear(conn).await,
             "sine.state" => Ok(self.sine_state_now().await),
             "sine.log" => self.sine_log(params).await,
-            "sine.subscribe" => self.sine_subscribe(conn, params).await,
+            "sine.subscribe" => {
+                MethodError::only_params(params, &["default", "rate_hz", "plots"])?;
+                self.sine_subscribe(conn, params).await
+            }
             "mixed.arm" => self.mixed_arm(conn, params, false).await,
             "mixed.start" => self.mixed_arm(conn, params, true).await,
             "mixed.proceed" | "mixed.level" | "mixed.mode" | "mixed.hold" | "mixed.resume"

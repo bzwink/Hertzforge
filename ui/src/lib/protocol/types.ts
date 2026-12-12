@@ -1796,7 +1796,7 @@ export interface StationRef {
 }
 
 export type Trip = { at_level_db: number; at_loop: number } & (
-	| { kind: 'envelope'; abort_lines: number; worst_db: number }
+	| { kind: 'envelope'; abort_lines: number; worst_db: number; drive_ceiling_vrms?: number }
 	| { kind: 'kinematic'; channel: number; axis: 'accel' | 'velocity' | 'displacement'; value: number; limit: number }
 	| { kind: 'drive_vrms'; realized_vrms: number; limit_vrms: number }
 	| { kind: 'divergence'; consecutive_loops: number; divergent_bins: number }

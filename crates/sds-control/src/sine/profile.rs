@@ -209,6 +209,35 @@ pub fn check_profile(p: &SineProfile, at: Locate<'_>) -> Report {
             ProfileError::Parse(s) => at.whole("profile_file", "rows", s.clone()),
         });
     }
+    // A band of [0, 0] puts the response outside it on every tick: an abort
+    // band of [0, 0] aborts the run as soon as the loop engages, and an alarm
+    // band of [0, 0] alarms for the whole run. Random refuses the same.
+    let zero = |b: (f64, f64)| b.0 == 0.0 && b.1 == 0.0;
+    for (key, band) in [
+        ("alarm_db", p.global_alarm_db),
+        ("abort_db", p.global_abort_db),
+    ] {
+        if zero(band) {
+            r.errors.push(at.whole(
+                "band_zero",
+                key,
+                format!("The {key} band is [0, 0]: the response is outside it on every tick."),
+            ));
+        }
+    }
+    for (i, row) in p.rows.iter().enumerate() {
+        for (key, band) in [("alarm_db", row.alarm_db), ("abort_db", row.abort_db)] {
+            if band.is_some_and(zero) {
+                r.errors.push(at.row(
+                    "band_zero",
+                    i,
+                    format!(
+                        "Row {i}'s {key} band is [0, 0]: the response is outside it on every tick."
+                    ),
+                ));
+            }
+        }
+    }
     for w in &report.warnings {
         r.warnings.push(match w {
             ProfileWarning::AlarmWiderThanAbort { row } => at.row(
@@ -762,6 +791,32 @@ mod tests {
         let pk = peaks(&p, (100.0, 2000.0)).unwrap();
         assert_eq!(pk.accel_g, 1.0);
         assert!(pk.disp_pp_in < 0.0097);
+    }
+
+    /// A zero-width band puts the response outside it on every tick, so it is
+    /// refused, as Random refuses it. Red before: abort [0, 0] passed with only
+    /// the alarm-wider warning, and the run aborted on engaging.
+    #[test]
+    fn a_zero_width_band_is_refused() {
+        let mut p = golden_profile();
+        p.global_abort_db = (0.0, 0.0);
+        p.rows[2] = ProfileRow::accel(2000.0, 1.0).with_alarm_db(0.0, 0.0);
+        let r = check_profile(&p, Locate::Control);
+        let zero: Vec<&Item> = r
+            .errors
+            .iter()
+            .filter(|i| i.reason == "band_zero")
+            .collect();
+        assert_eq!(zero.len(), 2, "{:?}", r.errors);
+        assert!(zero
+            .iter()
+            .any(|i| i.at == crate::table::At::Field("profile.abort_db".into())));
+        assert!(zero.iter().any(|i| i.at == crate::table::At::Row(2)));
+        // One side at 0 is a one-sided band: allowed.
+        let mut p = golden_profile();
+        p.global_abort_db = (3.0, 0.0);
+        p.global_alarm_db = (1.5, 0.0);
+        assert!(check_profile(&p, Locate::Control).errors.is_empty());
     }
 
     #[test]
