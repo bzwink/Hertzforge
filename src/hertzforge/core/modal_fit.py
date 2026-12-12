@@ -2772,36 +2772,56 @@ class ModalFitSession:
                       or any(not mode.get('scaled', True) for mode in self.modes)),
             reference_only=self.coordinate[len(self.responses):] + adopted)
 
-    def drive_point_signs(self) -> list[DrivePointSign]:
-        """The sign of each drive point in the confirmed modes, one per reference also measured
-        as a response (`DrivePointSign`).
+    def _drive_point_table(self) -> tuple[list[str], list[list[bool | None]]]:
+        """(the references with a drive point, whether each is negative at each confirmed mode,
+        None where its sign is not read).
 
         A mode's residue at a drive point is the square of its shape there (over its modal A,
-        for a complex mode), so it is never negative. The fit's shape is right either way, since
-        each reference keeps its own participation, but the set published from a reversed one is
-        not: one reference of several bends the shapes, and all of them turn every FRF the set
-        resynthesizes around. A mode whose drive point is near its node, under a tenth of its
-        largest response, is not counted, nor one whose participation was not fitted.
-        """
+        for a complex mode), so it is never negative. A mode whose drive point is near its node,
+        under a tenth of its largest response, is not read, nor one whose participation was not
+        fitted. Empty when the records are not a motion per force, whose sign is not known."""
         if not all(_motion_per_force(self.frf, i) for i in self.rows):
-            return []
-        assumed = any(self.frf.known_dim(i) == UNKNOWN for i in self.rows)
-        responses, found = len(self.responses), []
+            return [], []
+        responses, dofs, table = len(self.responses), [], []
         for k, dof in enumerate(self.references):
             at = self.coordinate.index(dof)
             if at >= responses:
                 continue
-            signs = []
+            row: list[bool | None] = []
             for mode in self.modes:
                 shape = mode['shape'][:responses]
                 if ('participation' not in mode
                         or abs(shape[at]) <= _OFF_NODE * np.abs(shape).max()):
+                    row.append(None)
                     continue
                 residue = mode['participation'][k] * shape[at]
-                signs.append(np.real(residue * (mode['modal_a'] if self.complex_modes else 1.0)))
-            found.append(DrivePointSign(dof, int(np.sum(np.array(signs) < 0.0)), len(signs),
-                                        'modes', assumed))
-        return found
+                residue = residue * (mode['modal_a'] if self.complex_modes else 1.0)
+                row.append(bool(np.real(residue) < 0.0))
+            dofs.append(dof)
+            table.append(row)
+        return dofs, table
+
+    def drive_point_signs(self) -> list[DrivePointSign]:
+        """The sign of each drive point in the confirmed modes, one per reference also measured
+        as a response (`DrivePointSign`, `_drive_point_table`).
+
+        The fit's shape is right either way, since each reference keeps its own participation,
+        but the set published from a reversed one is not: one reference of several bends the
+        shapes, and all of them turn every FRF the set resynthesizes around.
+        """
+        assumed = any(self.frf.known_dim(i) == UNKNOWN for i in self.rows)
+        dofs, table = self._drive_point_table()
+        return [DrivePointSign(dof, sum(sign is True for sign in row),
+                               sum(sign is not None for sign in row), 'modes', assumed)
+                for dof, row in zip(dofs, table)]
+
+    def negative_drive_points(self) -> list[list[str]]:
+        """For each confirmed mode, the drive points its residue is negative at, which a mode
+        cannot have: the drive point is near a node or in noise there, or, where it is negative
+        at most modes, its sensor is reversed (`drive_point_signs`)."""
+        dofs, table = self._drive_point_table()
+        return [[dof for dof, row in zip(dofs, table) if row[m]]
+                for m in range(len(self.modes))]
 
     def scale_references(self) -> list[str]:
         """The references a mode's scale can be taken from (`set_scale_from`): those also

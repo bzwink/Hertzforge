@@ -157,6 +157,27 @@ def test_a_drive_point_near_a_node_is_not_counted():
     assert (after.negative, after.judged) == (0, before.judged - 1)
 
 
+def test_each_mode_names_the_drive_points_it_is_negative_at():
+    """A reversed sensor marks every mode at its drive point; one mode's wrong residue marks
+    that mode alone, and a mode whose drive point is near its node is not marked."""
+    reversed_ = _fit(_frf(['202Z+']))
+    assert reversed_.negative_drive_points() == [['202Z+']] * 5
+    session = _fit(_frf())
+    assert session.negative_drive_points() == [[]] * 5
+    mode = session.modes[2]
+    at, k = session.coordinate.index('201Z+'), session.references.index('201Z+')
+    mode['participation'][k] = -mode['participation'][k]
+    assert session.negative_drive_points() == [[], [], ['201Z+'], [], []]
+    assert [s.negative for s in session.drive_point_signs()] == [1, 0, 0]
+    mode['shape'][at] = 0.05 * np.abs(mode['shape']).max() * np.sign(mode['shape'][at])
+    assert session.negative_drive_points() == [[]] * 5
+
+
+def test_a_fit_on_records_of_no_known_sign_marks_no_mode():
+    session = _fit(_frf(['202Z+'], dim='acceleration/voltage'))
+    assert session.negative_drive_points() == [[]] * 5
+
+
 def test_the_warning_tells_a_reversed_sensor_from_a_few_bad_modes():
     assert drive_point_warnings([DrivePointSign('1Z+', 0, 5, 'modes'),
                                  DrivePointSign('2Z+', 0, 0, 'modes')]) == []

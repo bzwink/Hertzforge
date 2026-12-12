@@ -768,6 +768,21 @@ def test_the_fit_says_when_a_drive_point_is_negative(project, validate):
     validate(frames.to_wire(said)[0], 'fitState')
     (warning,) = said['drive_points']
     assert warning.startswith('Negative drive point 110Z+ (2 of 2 modes): the force gauge or ')
+    assert [m['negative_drive'] for m in said['modes']] == [['110Z+'], ['110Z+']]
+
+
+def test_a_mode_negative_at_a_drive_point_is_marked_on_its_row_alone(project, validate):
+    """One mode of two is not a reversed sensor: its row says it, the line above the table
+    does not."""
+    fit = _two_confirmed(project)
+    assert [m['negative_drive'] for m in fitting.state(fit)['modes']] == [[], []]
+    mode = fit.session.modes[1]
+    mode['participation'] = mode['participation'].copy()
+    mode['participation'][fit.session.references.index('110Z+')] *= -1.0
+    said = fitting.state(fit)
+    validate(frames.to_wire(said)[0], 'fitState')
+    assert [m['negative_drive'] for m in said['modes']] == [[], ['110Z+']]
+    assert said['drive_points'] == []
 
 
 def test_a_scale_refused_for_one_mode_changes_none(project):

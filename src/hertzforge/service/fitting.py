@@ -340,6 +340,7 @@ def state(fit: Fit) -> dict[str, Any]:
     session = fit.session
     preview = session.preview
     pending = session.pending
+    negative = session.negative_drive_points()
     out: dict[str, Any] = {
         'frf': fit.frf, 'shapes': fit.shapes,
         'pending': {'frequency': float(pending['frequency']),
@@ -354,10 +355,14 @@ def state(fit: Fit) -> dict[str, Any]:
                    'description': str(mode.get('description') or ''),
                    'mpc': _mpc(mode),
                    'scale': mode.get('scale_from', ''),
-                   'scale_note': mode.get('scale_note', '')}
-                  for mode in session.modes],
+                   'scale_note': mode.get('scale_note', ''),
+                   'negative_drive': negative[m]}
+                  for m, mode in enumerate(session.modes)],
         'scale_references': session.scale_references(),
-        'drive_points': drive_point_warnings(session.drive_point_signs()),
+        # a few negative modes are marked on their rows; a drive point negative at most of
+        # them is its sensor, which no one row says
+        'drive_points': drive_point_warnings(
+            [sign for sign in session.drive_point_signs() if sign.reversed]),
         'view': _view(fit),
         'mac': _mac(fit),
         'coherence': fit.coherence,

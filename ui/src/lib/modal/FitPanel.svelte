@@ -33,6 +33,11 @@
 	const MPC_TITLE =
 		"Modal phase collinearity of the complex shape the residual gave at the mode's line when it was fitted: 1 when every point moves in phase or in antiphase, lower as the phases spread. The fit holds real normal modes, so where it is low part of the mode stays in the residual. An unfitted close neighbor, or noise on a weak mode, lowers it too";
 
+	/** What a mark in the Drive point column says, for the drive points named. */
+	function driveTitle(dofs: string[]): string {
+		return `This mode's residue at ${dofs.join(', ')} is negative, which a mode cannot have at its own drive point: the drive point is near a node of this mode or in noise there, or its force gauge or accelerometer is reversed (then most modes are marked)`;
+	}
+
 	interface Props {
 		fit: FitState;
 	}
@@ -98,6 +103,8 @@
 	const modeLines = $derived(modeMarks(s?.modes ?? []));
 	/** The references a mode's scale can come from; the Scale column shows only when there are some. */
 	const scales = $derived(s?.scale_references ?? []);
+	/** Whether any mode is negative at a drive point; the Drive point column shows only then. */
+	const negatives = $derived((s?.modes ?? []).some((m) => m.negative_drive?.length));
 	/** Where the half-power reading crosses, drawn beside the cursor. */
 	const crossings = $derived([s?.half_power?.low, s?.half_power?.high].filter((x): x is number => x !== null && x !== undefined));
 
@@ -276,9 +283,9 @@
 		<div class="list">
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (the table takes Delete for its picked rows) -->
 		<table class="modes" data-testid="fit-modes" aria-label="Confirmed modes" tabindex="0" onkeydown={tableKey}>
-			<thead><tr><th>Mode</th><th>Frequency (Hz)</th><th>Damping (%)</th><th title={MPC_TITLE}>MPC</th>{#if scales.length}<th title={SCALE_TITLE}>Scale</th>{/if}<th>Description</th><th></th></tr></thead>
+			<thead><tr><th>Mode</th><th>Frequency (Hz)</th><th>Damping (%)</th><th title={MPC_TITLE}>MPC</th>{#if negatives}<th title="The drive points this mode's residue is negative at, which a mode cannot have">Drive point</th>{/if}{#if scales.length}<th title={SCALE_TITLE}>Scale</th>{/if}<th>Description</th><th></th></tr></thead>
 			<tbody>
-				{#each s.modes as md, i (`${i}:${md.frequency}:${md.damping}:${md.description}:${md.scale}:${md.scale_note}`)}
+				{#each s.modes as md, i (`${i}:${md.frequency}:${md.damping}:${md.description}:${md.scale}:${md.scale_note}:${md.negative_drive}`)}
 					<tr data-testid="fit-mode-{i}" class:on={picked.includes(i)} aria-selected={picked.includes(i)} onclick={(e) => pickRow(e, i)}>
 						<td class="num">{i + 1}</td>
 						<td class="num">{formatFixed(md.frequency, 5)}</td>
@@ -287,6 +294,9 @@
 								onchange={(e) => editDamping(i, e.currentTarget.value)} onkeydown={enter} disabled={fit.busy !== null} />
 						</td>
 						<td class="num" data-testid="fit-mode-mpc-{i}" title={md.mpc == null ? 'Adopted from a set: the fit did not measure this mode' : MPC_TITLE}>{md.mpc == null ? '' : formatFixed(md.mpc, 3)}</td>
+						{#if negatives}
+							<td class="flag" data-testid="fit-mode-drive-{i}" title={md.negative_drive?.length ? driveTitle(md.negative_drive) : undefined}>{md.negative_drive?.join(', ') ?? ''}</td>
+						{/if}
 						{#if scales.length}
 							<td class="scale">
 								<select class="cell" aria-label="Scale of mode {i + 1}" data-testid="fit-mode-scale-{i}" value={md.scale ?? ''}
@@ -519,6 +529,7 @@
 	}
 
 	.cell[aria-invalid='true'],
+	.flag,
 	.note {
 		color: var(--amber-1);
 	}

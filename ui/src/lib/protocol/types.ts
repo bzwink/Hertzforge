@@ -1035,6 +1035,8 @@ export interface FitMode {
 	scale?: string;
 	/** Why a mode given a reference was scaled by every record after all, or ''. */
 	scale_note?: string;
+	/** The drive points this mode's residue is negative at, which a mode cannot have. */
+	negative_drive?: string[];
 }
 
 /** `fit.*`: the mode fit under way on the project. */
@@ -1065,7 +1067,7 @@ export interface FitStateView {
 	half_power?: HalfPowerReading;
 	/** The references a mode's scale can be taken from; empty when fewer than two have a drive point. */
 	scale_references?: string[];
-	/** What is wrong with the sign of the fit's drive points, a sentence each; empty when none is negative. */
+	/** A sentence for the drive points negative at most modes, a sensor that looks reversed; empty when none is. */
 	drive_points?: string[];
 }
 

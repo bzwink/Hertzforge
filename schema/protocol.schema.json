@@ -943,7 +943,8 @@
           "type": "object", "required": ["frequency", "damping", "description"],
           "properties": {"frequency": {"type": "number"}, "damping": {"type": "number"}, "description": {"type": "string"},
                          "mpc": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
-                         "scale": {"type": "string"}, "scale_note": {"type": "string"}}
+                         "scale": {"type": "string"}, "scale_note": {"type": "string"},
+                         "negative_drive": {"type": "array", "items": {"type": "string"}}}
         }},
         "scale_references": {"type": "array", "items": {"type": "string"}},
         "drive_points": {"type": "array", "items": {"type": "string"}},
