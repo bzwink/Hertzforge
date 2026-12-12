@@ -45,7 +45,12 @@ if [[ -n "$SIGN" ]]; then
   echo "bundle_windows.sh: signing client $version"
   curl -fsSL -o "$CLIENT/client.zip" \
     "https://api.nuget.org/v3-flatcontainer/$package/$version/$package.$version.nupkg"
-  (cd "$CLIENT" && unzip -q client.zip 'bin/x64/*')
+  # Git Bash on the hosted Windows runners has no unzip.
+  python - "$(cygpath -w "$CLIENT/client.zip")" "$(cygpath -w "$CLIENT")" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    z.extractall(sys.argv[2], [n for n in z.namelist() if n.startswith('bin/x64/')])
+PY
   dlib="$(cygpath -w "$CLIENT/bin/x64/Azure.CodeSigning.Dlib.dll")"
 
   # The newest x64 signtool of the installed Windows SDKs.
