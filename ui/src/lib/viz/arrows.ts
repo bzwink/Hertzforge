@@ -18,6 +18,7 @@ import {
 	Quaternion,
 	Raycaster,
 	Scene,
+	SRGBColorSpace,
 	Vector2,
 	Vector3,
 	Mesh
@@ -66,19 +67,32 @@ export function arrowMatrices(tails: ArrayLike<number>, directions: ArrayLike<nu
 	return out;
 }
 
-/** The arrows of a view as one instanced mesh, each in the color of its own axis. */
-export function arrowMesh(arrows: { tails: ArrayLike<number>; directions: ArrayLike<number>; axes: ArrayLike<number>; length: number; lengths?: ArrayLike<number> }): InstancedMesh {
+/** The arrows of a view as one instanced mesh, each in the color of its own axis, or its own sRGB of `colors` (u8 [A, 3]). */
+export function arrowMesh(arrows: { tails: ArrayLike<number>; directions: ArrayLike<number>; axes: ArrayLike<number>; length: number; lengths?: ArrayLike<number>; colors?: ArrayLike<number> }): InstancedMesh {
 	const matrices = arrowMatrices(arrows.tails, arrows.directions, arrows.lengths ?? arrows.length);
 	const mesh = new InstancedMesh(arrowGeometry(), new MeshLambertMaterial(), matrices.length);
 	const color = new Color();
 	matrices.forEach((matrix, k) => {
 		mesh.setMatrixAt(k, matrix);
-		mesh.setColorAt(k, color.setHex(AXIS_COLORS[arrows.axes[k]] ?? 0x808080));
+		const own = arrows.colors;
+		if (own) color.setRGB(own[3 * k] / 255, own[3 * k + 1] / 255, own[3 * k + 2] / 255, SRGBColorSpace);
+		else color.setHex(AXIS_COLORS[arrows.axes[k]] ?? 0x808080);
+		mesh.setColorAt(k, color);
 	});
 	mesh.instanceMatrix.needsUpdate = true;
 	if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
 	mesh.frustumCulled = false;
 	return mesh;
+}
+
+/**
+ * What a click along `ray` picks of an `arrows` pick: the value of the arrow it meets nearest the
+ * camera, or null where it meets none or that arrow's value is 0 (it picks nothing).
+ */
+export function arrowPicked(mesh: InstancedMesh, ray: Raycaster, values: ArrayLike<number> | undefined): number | null {
+	const k = ray.intersectObject(mesh, false)[0]?.instanceId;
+	const value = k === undefined ? undefined : values?.[k];
+	return value ? value : null;
 }
 
 /**

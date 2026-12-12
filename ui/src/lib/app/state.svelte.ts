@@ -1016,10 +1016,7 @@ class AnalyzeState {
 			this.reading = { title, views: res.views };
 			// a form that applies as it goes holds what the gimbal left
 			if (this.formRow?.live) void this.loadActions();
-			const next = res.views.find((v) => v.view === 'shape3d' && v.pick?.op === pick.op);
-			if (next?.view === 'shape3d' && next.pick && this.values[pick.op]) {
-				this.values = { ...this.values, [pick.op]: { ...this.values[pick.op], ...(next.pick.params as ParamValues) } };
-			}
+			this.holdPicked(pick.op, res.views);
 		} catch (err) {
 			this.runError = message(err);
 			this.redrawReading();
@@ -1282,8 +1279,17 @@ class AnalyzeState {
 			const others = res.views.filter((v) => v.view !== 'table');
 			let k = 0;
 			this.reading = { title: was.title, views: was.views.map((v) => (v.view === 'table' ? v : (others[k++] ?? v))) };
+			this.holdPicked(select.op, res.views);
 		} catch (err) {
 			this.runError = message(err);
+		}
+	}
+
+	/** The form holds what a 3-D view of `op` answered says is picked, so the form run again keeps it. */
+	private holdPicked(op: string, views: OpResult['views']): void {
+		const next = views.find((v) => v.view === 'shape3d' && v.pick?.op === op);
+		if (next?.view === 'shape3d' && next.pick && this.values[op]) {
+			this.values = { ...this.values, [op]: { ...this.values[op], ...(next.pick.params as ParamValues) } };
 		}
 	}
 

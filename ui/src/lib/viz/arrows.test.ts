@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Color, Vector3 } from 'three';
 import { Matrix4 } from 'three';
-import { arrowGeometry, arrowMatrices, arrowMesh, labelPlaces, labelPoints, moveArrows, nodeNow, riddenOffsets } from './arrows';
+import { Raycaster } from 'three';
+import { arrowGeometry, arrowMatrices, arrowMesh, arrowPicked, labelPlaces, labelPoints, moveArrows, nodeNow, riddenOffsets } from './arrows';
 import { AXIS_COLORS } from './pick';
 
 describe('solid arrows', () => {
@@ -56,6 +57,29 @@ describe('solid arrows', () => {
 			mesh.getColorAt(k, color);
 			expect(color.getHex()).toBe(hex);
 		});
+	});
+
+	it('colors each arrow its own sRGB when the view gives colors, whatever its axis', () => {
+		// a Rigid Body Check's arrows wear their score, so two along X are two colors
+		const colors = new Uint8Array([253, 231, 37, 68, 1, 84]);
+		const mesh = arrowMesh({ tails: [0, 0, 0, 1, 0, 0], directions: [1, 0, 0, 1, 0, 0], axes: [0, 0], length: 1, colors });
+		const color = new Color();
+		[0xfde725, 0x440154].forEach((hex, k) => {
+			mesh.getColorAt(k, color);
+			expect(color.getHexString()).toBe(hex.toString(16).padStart(6, '0'));
+		});
+	});
+
+	it('picks the value of the arrow a click meets nearest the camera, and nothing off the arrows or on one worth 0', () => {
+		// three arrows along +Y at x = 0, 2 and 4; the ray looks down -Z from in front
+		const mesh = arrowMesh({ tails: [0, 0, 0, 2, 0, 0, 4, 0, 0], directions: [0, 1, 0, 0, 1, 0, 0, 1, 0], axes: [1, 1, 1], length: 1 });
+		mesh.updateMatrixWorld();
+		const at = (x: number, y: number) => new Raycaster(new Vector3(x, y, 5), new Vector3(0, 0, -1));
+		expect(arrowPicked(mesh, at(2, 0.5), [7, 9, 0])).toBe(9);
+		expect(arrowPicked(mesh, at(0, 0.5), [7, 9, 0])).toBe(7);
+		expect(arrowPicked(mesh, at(4, 0.5), [7, 9, 0])).toBeNull();
+		expect(arrowPicked(mesh, at(1, 0.5), [7, 9, 0])).toBeNull();
+		expect(arrowPicked(mesh, at(2, 0.5), undefined)).toBeNull();
 	});
 
 	it('labels an arrow past its free end: the head of one pointing out, the tail of one pointing in', () => {

@@ -636,16 +636,16 @@ def test_a_channel_table_on_a_geometry_is_the_geometry_with_arrows_by_role(plate
 
 
 def test_a_histories_live_forms_are_averaging_truncation_and_the_readings_it_draws(plate):
-    # Averaging and Truncation store each change as it is made; Wavelet and Shocks change
-    # nothing and are drawn as they open
+    # Averaging and Truncation store each change as it is made; Wavelet, Shocks and Rigid
+    # Check change nothing and are drawn as they open
     history = named(plate, 'time_history')
     table = projects.actions(plate, {'objects': [history]})['table']
     rows = [row for column in table['columns'] for row in column['rows']]
     live = {row['id'] for row in rows if row.get('live')}
     assert live == {'project.set_averaging', 'project.set_truncation', 'project.wavelet',
-                    'project.shocks'}
-    assert {row['id'] for row in rows if row.get('shows')} == {'project.wavelet',
-                                                               'project.shocks'}
+                    'project.shocks', 'project.rigid_body_check'}
+    assert {row['id'] for row in rows if row.get('shows')} == {
+        'project.wavelet', 'project.shocks', 'project.rigid_body_check'}
 
 
 def test_a_coherence_reads_as_a_map_on_the_flat_plot(plate, validate):

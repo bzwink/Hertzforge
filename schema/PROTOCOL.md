@@ -415,11 +415,15 @@ the result's place:
 
 ```
 "pick":{"op":"project.add_node","params":{"geometry":"Plate"},
-        "target":"point"|"nodes"|"faces",
+        "target":"point"|"nodes"|"faces"|"arrows",
         "hint":"Click in the view to place a node",
         "ids":[1,2,3,...],             the node id of each of the model's own rows, first rows first
         "count":3,                     nodes: how many make one; 0 takes any number, then Enter
-        "param":"nodes",               nodes: the param the ids go in, as "4, 7, 9"
+        "param":"nodes",               nodes: the param the ids go in, as "4, 7, 9"; arrows: the
+                                       param an arrow's value goes in
+        "values":[3,0,4,...],          arrows: one value a DOF arrow of the view's `arrows`, sent
+                                       as `param` when it is clicked; 0 for an arrow that picks
+                                       nothing
         "faces":{"$array":.. i32 [T]}, faces: each triangle's surface, -1 for none
         "kept":[1,3],                  faces: the surfaces in use now
         "out":"leave_out","back":"put_back",   faces: the params a click names a surface in
@@ -442,6 +446,10 @@ set's `remove` (`{"op","params"}`) runs on Delete with the ids marked as `ids`. 
 takes the clicks, with its `settings`: Add Element's Type (the family's types) and Element group.
 The mode carries over to the view an element added answers with.
 
+An `arrows` pick (Rigid Body Check) takes a click on one of the view's DOF arrows: the arrow nearest
+the camera under the pointer, its value sent as `param`, and the pointer shows over an arrow that
+picks something. A click elsewhere does nothing.
+
 A point clicked is sent in the view's `unit` when the pick says `"in_display":true` (its `op` takes
 its `x`, `y` and `z` as lengths typed in the display system), and otherwise in meters, by the
 pick's `to_si` (`[scale, offset]`, absent where the view's unit is already meters).
@@ -451,8 +459,8 @@ surfaces inside the model show; the view's own slider changes it after.
 
 A `shape3d` colored by a value carries `legend` (`{"title","low","high","colors"}`): the shell draws
 a color bar titled `title`, running through `colors` (`#rrggbb`, evenly spaced) from `low` to
-`high`, the scale the service colored the view with. A time comparison's scores on its geometry
-send one. With `"place":"top"` the 3-D view is drawn across the top of the plots that come with
+`high`, the scale the service colored the view with; `low` is above `high` where the scale runs
+down (a Rigid Body Check's TRAC, 1 to 0). A time comparison's scores on its geometry send one. With `"place":"top"` the 3-D view is drawn across the top of the plots that come with
 it, the tables and readings in a column beside them, in place of the 3-D view down the left.
 
 A `point` click sends `x`, `y` and `z` in the view's unit: where it lands on the model's surface,
@@ -1187,7 +1195,8 @@ colors it by as it colors the orientation axes, `length`, one for all of them, o
 f32 [A] each its own (a picture of several objects' DOFs sizes each object's to its own spacing),
 `labels`, each
 arrow's DOF, which the shell writes at the arrow's free end when asked, and `inward` u8 [A], 1 for
-an arrow that points in and ends on its node. With `follow` u32 [A] the arrows move instead: each
+an arrow that points in and ends on its node. With `colors` u8 [A, 3] each arrow is that sRGB color
+instead of its axis's (a Rigid Body Check's score, on the view's `legend`). With `follow` u32 [A] the arrows move instead: each
 takes the motion of that row of the view's `nodes`, as a body's points do (2^32 − 1 stays put), and
 its label goes with it. A channel table
 picked with a geometry shows the geometry alone with the table's arrows always drawn, so `arrows` is

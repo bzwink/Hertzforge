@@ -1,5 +1,6 @@
-"""Rigid Body Check as the shell reaches it: the bars, the picked channel's
-two traces, the score table and what was judged."""
+"""Rigid Body Check as the shell reaches it: the geometry with each
+channel's arrow colored by its score, the singular values with the band,
+the picked channel's two traces, the score table and what was judged."""
 
 import sys
 from pathlib import Path
@@ -13,9 +14,12 @@ from test_motion_geometry import Layout
 
 from hertzforge import Project
 from hertzforge.core.data import TimeHistory
+from hertzforge.drawing import theme
+from hertzforge.drawing.theme import VIRIDIS
 from hertzforge.service import projects, verbs
 from hertzforge.service.action_table import action_table
-from hertzforge.service.ops_rigid_check import OPERATIONS
+from hertzforge.service.ops_rigid_check import OPERATIONS, PICKED_LONGER
+from hertzforge.service.ops_time_compare import UNSCORED
 from hertzforge.service.protocol import ProtocolError
 
 from .conftest import wire_views
@@ -68,31 +72,62 @@ def _rows(reading):
     return {row['label']: (row['value'], row['status']) for row in reading['rows']}
 
 
-def test_the_reading_draws_both_scores_and_changes_nothing(project, layout, validate):
+def _arrow(stage, dof):
+    return stage['arrows']['labels'].index(dof)
+
+
+def _lengths(stage):
+    return np.asarray(stage['arrows']['lengths'])
+
+
+def test_the_reading_draws_the_scores_on_the_geometry_and_changes_nothing(project, layout,
+                                                                          validate):
     journal = list(project.journal)
     views = run(project)
     wire_views(views, validate)
-    trac, strac, overlay, table, reading = views
+    stage, plot, overlay, table, reading = views
     assert list(project) == ['Run', 'Layout'] and project.journal == journal
-    assert [param.name for param in OP.params] == ['source', 'geometry', 'low', 'high',
+    assert [param.name for param in OP.params] == ['source', 'geometry', 'low', 'high', 'color',
                                                    'records', 'station']
     assert OP.commits is None and not OP.edits, 'a reading: nothing to apply'
-    assert trac['title'] == 'TRAC of Run against the rigid motion of Layout'
-    assert trac['labels'] == strac['labels'] == layout.dofs
-    assert min(trac['values']) > 0.99 and trac['under'] == 0.9
-    assert (strac['under'], strac['over'], strac['baseline']) == (0.9, 1.1, 1.0)
-    assert trac['states'] == strac['states'] == [None] * 24 and 'notes' not in trac
+    # colored by what is not given unless asked otherwise
+    assert stage['view'] == 'shape3d' and stage['title'] == 'Run on Layout, colored by Not given [%]'
+    arrows = stage['arrows']
+    assert arrows['labels'] == layout.dofs and arrows['colors'].shape == (24, 3)
+    assert stage['legend']['title'] == 'Not given [%]'
+    assert (stage['legend']['low'], stage['legend']['high']) == (0.0, 20.0)
+    assert run(project, color='strac')[0]['legend']['high'] == pytest.approx(0.05)
+    assert stage['pick']['target'] == 'arrows' and stage['pick']['param'] == 'station'
+    assert stage['pick']['values'] == list(range(1, 25))
+    assert stage['pick']['params']['station'] == 1
+    assert stage['pick']['params']['color'] == 'residual'
+    # the picked channel's arrow is the long one
+    lengths = _lengths(stage)
+    assert lengths[0] == pytest.approx(PICKED_LONGER * lengths[1])
+    assert np.allclose(lengths[1:], lengths[1])
+    assert plot['title'] == 'Singular values of Run'
+    assert [line['name'] for line in plot['series']] == [f'Singular value {k}'
+                                                         for k in range(1, 9)]
+    assert [line['role'] for line in plot['series']] == ['measured'] * 6 + ['other'] * 2
+    (band,) = plot['regions']
+    assert (band['x0'], band['x1'], band['label']) == (8.0, 60.0, 'Band')
+    assert band['drag']['op'] == OP.id and 'only' not in band['drag']
+    # an edge let go is held where the filter settles in a quarter of the 24 s record
+    assert band['between']['low'] == pytest.approx(8.0 / (0.25 * (24.0 - 1 / 1024)))
+    assert band['between']['high'] == plot['series'][0]['edges'][-1]
     assert overlay['title'].startswith('10X+: TRAC 1.000, sTRAC 1.00')
     # the rigid-body trace follows the measured one, so the shell draws the two in the
     # comparison pair of colors
     assert [(line.get('color'), line.get('follows')) for line in overlay['series']] == [
         (None, None), (None, 0)]
-    (window,) = overlay['regions']
-    assert (window['x0'], window['x1']) == pytest.approx((1.0, 23.0), abs=2e-3)
+    # drawn over the scored window alone
+    for line in overlay['series']:
+        assert (line['x'][0], line['x'][-1]) == pytest.approx((1.0, 23.0), abs=2e-3)
     assert table['columns'] == ['Channel', 'DOF', 'TRAC', 'sTRAC', 'Not given [%]', 'Level [%]',
                                 'Leverage', 'In the fit', 'Note']
     assert [row[1] for row in table['rows']] == layout.dofs
     assert table['select']['param'] == 'station' and table['select']['column'] == 0
+    assert table['select']['current'] == '1'
     said = _rows(reading)
     assert said['Geometry'] == ('Layout', 'info') and said['Band'] == ('8 to 60 Hz', 'info')
     assert said['Scored'][0].endswith('the ends, where the filter settles, are left out')
@@ -103,27 +138,49 @@ def test_the_reading_draws_both_scores_and_changes_nothing(project, layout, vali
                               'they give: TRAC at least 0.9, sTRAC within 0.1 of 1'), 'pass')
 
 
-def test_a_row_picked_in_the_table_draws_that_channel(project, layout):
-    overlay = run(project, station=6)[2]
+def test_an_arrow_clicked_or_a_row_picked_draws_that_channel(project, layout):
+    stage = run(project)[0]
+    pick = stage['pick']
+    at = _arrow(stage, layout.dofs[5])
+    # what the shell sends for a click on that arrow: the pick's params and its value
+    clicked = run(project, **{**pick['params'], pick['param']: pick['values'][at]})
+    stage, _plot, overlay, table, _reading = clicked
     assert overlay['title'].startswith(f'{layout.dofs[5]}: TRAC ')
     assert [line['name'] for line in overlay['series']] == [f'{layout.dofs[5]} Measured',
                                                             f'{layout.dofs[5]} Rigid body']
+    lengths = _lengths(stage)
+    assert int(np.argmax(lengths)) == at and table['select']['current'] == '6'
+    # the traces are the scored window alone: the filter starting up at either end of the
+    # record would otherwise set the axis
+    start, stop = (float(word) for word in table['title'].split(', ')[-1][:-2].split(' s to '))
+    for line in overlay['series']:
+        assert (line['x'][0], line['x'][-1]) == pytest.approx((start, stop), abs=2e-3)
+    assert 'regions' not in overlay, 'the plot is the scoring window, not marked on it'
+    # one past the channels scored draws the first, as the form's default does
+    assert run(project, station=99)[2]['title'].startswith('10X+: ')
 
 
-def test_channels_that_are_off_are_said_and_one_not_scored_is_never_a_pass(spoiled, layout,
-                                                                          validate):
-    views = run(spoiled)
+def test_channels_that_are_off_stand_out_in_color_and_are_said(spoiled, layout, validate):
+    views = run(spoiled, color='strac')
     wire_views(views, validate)
-    trac, strac, _overlay, table, reading = views
-    # the dead channel draws no bar in either, with why; it is not under a line
-    assert trac['values'][0] is None and strac['values'][0] is None
-    assert trac['states'][0] is None and strac['states'][0] is None
-    assert trac['notes'][0] == 'does not move in the band'
-    assert strac['states'][3] == 'over' and strac['values'][3] == pytest.approx(1.2, abs=0.01)
-    assert strac['states'][7] == 'under' and strac['values'][7] == pytest.approx(-1.0, abs=0.01)
-    assert trac['states'][3] is None and trac['states'][7] is None, 'TRAC is blind to both'
-    assert strac['notes'][3] == 'reads 1.20 times what the others give'
-    assert [state for k, state in enumerate(strac['states']) if k not in (3, 7)] == [None] * 22
+    stage, _plot, _overlay, table, reading = views
+    colors = stage['arrows']['colors']
+    gray = list(UNSCORED)
+    worst, right = (list(VIRIDIS[-1]), list(VIRIDIS[0]))
+    # the dead channel is gray and picks nothing; the one reading a fifth high and the
+    # reversed one are both the bright end, which shows on the dark stage, and the reversed
+    # one, 2 away from 1, does not stretch the scale
+    assert colors[0].tolist() == gray and stage['pick']['values'][0] == 0
+    assert colors[3].tolist() == worst and colors[7].tolist() == worst
+    assert stage['legend']['title'] == 'sTRAC away from 1'
+    assert (stage['legend']['low'], stage['legend']['high']) == pytest.approx((0.0, 0.2),
+                                                                             abs=0.01)
+    middle = np.array([colors[k] for k in range(24) if k not in (0, 3, 7)], dtype=float)
+    assert np.abs(middle - np.asarray(right, dtype=float)).max() < 40, \
+        'the channels that read right are the dark end of the scale'
+    assert stage['note'].startswith('23 of 24 channels judged, colored by sTRAC away from 1: '
+                                    '0 purple, 0.2 yellow, the worst')
+    assert 'a reversed channel is drawn yellow' in stage['note']
     assert [row[1] for row in table['rows']] == layout.dofs[1:], 'the table is of what was scored'
     assert table['rows'][2][7:] == ['no', 'reads 1.20 times what the others give']
     said = _rows(reading)
@@ -135,31 +192,84 @@ def test_channels_that_are_off_are_said_and_one_not_scored_is_never_a_pass(spoil
     assert said[layout.dofs[0]] == ('not scored: does not move in the band', 'info')
 
 
+def test_color_by_trac_and_by_what_is_not_given(spoiled, project):
+    trac = run(spoiled, color='trac')[0]
+    assert trac['title'] == 'Run on Layout, colored by TRAC'
+    # the scale runs from 1, which reads right, to 0, the bright end
+    assert (trac['legend']['title'], trac['legend']['low'], trac['legend']['high']) == (
+        'TRAC', 1.0, 0.0)
+    # TRAC is blind to a gain and a sign: every channel judged is at the dark end
+    colors = np.asarray(trac['arrows']['colors'][1:], dtype=float)
+    assert np.abs(colors - np.asarray(VIRIDIS[0], dtype=float)).max() <= 8
+    given, _plot, _overlay, scores, _reading = run(spoiled)
+    assert given['legend']['title'] == 'Not given [%]' and given['legend']['low'] == 0.0
+    # the reversed channel's is twice the channel: it is drawn at the bright end and does not
+    # stretch the scale, which runs to twice the share said, so the channel reading a fifth
+    # high, a sixth of it not given, is bright too and the ones that read right are dark
+    assert given['legend']['high'] == 20.0
+    colors = given['arrows']['colors']
+    assert colors[7].tolist() == list(VIRIDIS[-1])
+    share = float(scores['rows'][2][4])
+    assert 15.0 < share < 18.0
+    # the share as the table rounds it, to a unit or two of the color
+    expected = theme.viridis_rgb(np.array([share / 20.0]))[0].astype(float)
+    assert np.abs(colors[3].astype(float) - expected).max() <= 2
+    right = np.array([colors[k] for k in range(24) if k not in (0, 3, 7)], dtype=float)
+    assert np.abs(right - np.asarray(VIRIDIS[0], float)).max() < 120
+    assert np.abs(right.mean(axis=0) - np.asarray(VIRIDIS[0], float)).max() < 60
+    # with none over a tenth, the scale is to twice that
+    assert run(project, color='residual')[0]['legend']['high'] == 20.0
+    assert given['arrows']['colors'][0].tolist() == list(UNSCORED)
+    assert given['pick']['params']['color'] == 'residual'
+
+
 def test_a_test_that_hardly_turns_the_structure_says_so_where_it_is_read(layout, validate):
     table_test = layout.table_test(0)
     project = project_of(layout, np.array(table_test.ordinate, dtype=float), table_test.abscissa)
     views = run(project)
     wire_views(views, validate)
-    trac, _strac, _overlay, _table, reading = views
+    stage, _plot, _overlay, _table, reading = views
     said = _rows(reading)
     assert said['Rotation'][1] == 'warn'
     assert said['Rotation'][0].endswith('what a sensor\'s position is checked by')
-    faint = [k for k, note in enumerate(trac['notes']) if note]
-    assert faint and all(trac['values'][k] is None for k in faint)
-    assert all('too little to judge it by' in trac['notes'][k] for k in faint)
-    assert said[layout.dofs[faint[0]]][0].startswith('not judged: the rigid motion gives it ')
+    faint = [dof for dof in layout.dofs
+             if str(said.get(dof, ('', ''))[0]).startswith('not judged: the rigid motion gives it ')]
+    assert faint, 'a channel across the only axis shaken is not judged'
+    assert all(stage['arrows']['colors'][_arrow(stage, dof)].tolist() == list(UNSCORED)
+               for dof in faint), 'one not judged is gray, whatever its scores'
     notes = [row['value'] for row in reading['rows'] if row['status'] == 'warn']
     assert any(str(note).startswith('The structure hardly turns in the band') for note in notes)
 
 
-def test_the_band_as_it_stands_and_the_linked_geometry(project, layout):
+def test_the_band_opens_chosen_and_its_upper_edge_is_dragged(project, layout):
+    views = run(project, low=0.0, high=0.0)
+    _stage, plot, _overlay, _table, reading = views
+    (band,) = plot['regions']
+    chosen = project.rigid_body_check('Run', 'Layout').bands
+    # the rule's band starts at the record's first lines, where a lower edge cannot settle:
+    # it is read as a low-pass, drawn from the lowest band, and only its top is dragged
+    assert band['label'] == 'Band, chosen' and band['drag']['only'] == 'high'
+    assert band['x0'] == chosen.bands[0] and band['x1'] == pytest.approx(chosen.band[1])
+    said = _rows(reading)
+    assert said['Band'][0] == (
+        f'below {chosen.band[1]:g} Hz, chosen: the lowest band six rigid motions stand clear. '
+        f'Its lower edge, {chosen.band[0]:.3g} Hz, would not settle in the record, so it is '
+        'read as a low-pass')
+    assert said['Result'][1] == 'pass'
+    # the top let go at 40 Hz is the band read, still a low-pass
+    dragged = run(project, low=0.0, high=40.0)
+    (band,) = dragged[1]['regions']
+    assert (band['label'], band['x1'], band['drag']['only']) == ('Band', 40.0, 'high')
+    assert _rows(dragged[-1])['Band'] == ('below 40 Hz', 'info')
+    high_pass = run(project, low=20.0, high=0.0)[1]['regions'][0]
+    assert high_pass['drag']['only'] == 'low' and high_pass['x1'] == chosen.bands[-1]
+
+
+def test_the_linked_geometry_is_the_one_checked(project, layout):
     project.link('Run', 'Layout')
     reading = run(project, geometry='', low=0.0, high=60.0)[-1]
     said = _rows(reading)
     assert said['Geometry'] == ('Layout', 'info') and said['Band'] == ('below 60 Hz', 'info')
-    whole = _rows(run(project, low=0.0, high=0.0)[-1])
-    assert whole['Band'] == ('as it stands, not filtered', 'info')
-    assert not whole['Scored'][0].endswith('left out')
 
 
 def test_what_the_core_refuses_is_refused_with_its_words(project, layout, measured):
@@ -183,6 +293,7 @@ def test_it_is_offered_for_a_history_of_translations(project):
     assert 'signals' in verbs.MODULES['project.rigid_body_check']
     row = _offered(project, ['Run'], {'Run': [0, 1, 2]})[OP.id]
     assert row['ready'] and row['verb'] == 'Rigid Check'
+    assert row['live'] and row['shows'], 'drawn as it opens, with no Apply'
     assert row['fill'] == {'source': 'Run', 'records': '1-3'} and row['omit'] == ['records']
     # a geometry picked beside the history is the one checked
     both = _offered(project, ['Run', 'Layout'])[OP.id]

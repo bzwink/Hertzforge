@@ -322,8 +322,9 @@ export interface Shape3DView {
 	 * axis (0 X, 1 Y, 2 Z), which picks its color, and the one `length`. `labels` names each
 	 * arrow's DOF; `inward` [A] is 1 for an arrow that points in and ends on its node. With
 	 * `follow` [A] the arrows move: each takes the motion of that row of `nodes` (2^32 − 1 stays put).
+	 * With `colors` u8 [A, 3] each arrow is that sRGB color instead of its axis's (a score, on the `legend`).
 	 */
-	arrows?: { tails: Float32Array; directions: Float32Array; axes: Uint8Array; length: number; lengths?: Float32Array; labels: string[]; inward: Uint8Array; follow?: Uint32Array };
+	arrows?: { tails: Float32Array; directions: Float32Array; axes: Uint8Array; length: number; lengths?: Float32Array; labels: string[]; inward: Uint8Array; follow?: Uint32Array; colors?: Uint8Array };
 	/**
 	 * Solids over the model in its own coordinates: sensor bodies. `colors` u8 [P, 3] is each
 	 * point's sRGB; `follow` [P] the row in `nodes` whose motion a point takes, or 2^32 − 1 to stay put.
@@ -430,14 +431,16 @@ export interface SpectrumHandle {
 export interface Pick3D {
 	op: string;
 	params: Record<string, unknown>;
-	target: 'point' | 'nodes' | 'faces';
+	target: 'point' | 'nodes' | 'faces' | 'arrows';
 	hint: string;
 	/** nodes: the node id of each pickable row, first rows first. */
 	ids?: number[];
 	/** nodes: how many make one; 0 takes any number, then Enter. */
 	count?: number;
-	/** nodes: the param the ids go in. */
+	/** nodes: the param the ids go in; arrows: the param an arrow's value goes in. */
 	param?: string;
+	/** arrows: one value a DOF arrow of the view's `arrows`, sent as `param` when it is clicked; 0 picks nothing. */
+	values?: number[];
 	/** nodes: how many of the last `ids` are left out, and drawn dim. */
 	off?: number;
 	/** nodes: a second set of places after the `ids` rows, drawn in their own color and not clicked: how many held, then how many not. */

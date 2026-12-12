@@ -8163,6 +8163,7 @@
           "geometry",
           "low",
           "high",
+          "color",
           "records",
           "station"
         ],

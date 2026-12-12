@@ -507,6 +507,68 @@ def _candidate_bands(pool: _Pool) -> np.ndarray:
     return lowest + width * np.arange(max(int(np.floor(span / width)), 0) + 1)
 
 
+@dataclass(frozen=True)
+class MotionBands:
+    """The motions of a history band by band, the evidence a band of rigid
+    motion is read on: `bands` the candidate bands' edges, Hz, `values`
+    (bands, k) the amplitudes of the strongest motions in each, largest
+    first, `spacing` the lines' spacing, Hz, `band` the band the rule of
+    `rigid_motion` chooses, and `clear` how many motions stand clear in
+    it: six, three where only the translations do, or none where no run
+    of bands holds either and it is the lowest the data moves in."""
+
+    bands: np.ndarray
+    values: np.ndarray
+    spacing: float
+    band: tuple[float, float]
+    clear: int
+
+
+def _in_bands(pool: _Pool, count: int) -> tuple[np.ndarray, list, np.ndarray]:
+    """The candidate bands' edges, each band's motions (`_amplitudes`), and
+    the amplitudes of its strongest `MOTIONS` + 2 of the `count` channels'."""
+    edges = _candidate_bands(pool)
+    shown = min(count, MOTIONS + 2)
+    found = [_amplitudes(pool.cospectrum(low, high)) for low, high in itertools.pairwise(edges)]
+    values = np.array([amplitudes[:shown] for amplitudes, _v in found]).reshape(-1, shown)
+    return edges, found, values
+
+
+def _rule_band(edges: np.ndarray, found: list, values: np.ndarray, histories: int,
+               spacing: float, turned: bool) -> tuple[tuple[float, float], int, str]:
+    """The band `rigid_motion` reads when none is given, how many motions
+    stand clear in it (six, three, or none), and with three why six do
+    not."""
+    try:
+        return _clear_band(edges, values, histories), MOTIONS, ''
+    except NotClear as six:
+        translating = _translating_band(
+            edges, values, [vectors[:, :TRANSLATIONS] for _a, vectors in found]
+        ) if turned else None
+        if translating is None:
+            return _lowest_band(edges, values, spacing), 0, ''
+        return translating, TRANSLATIONS, str(six)
+
+
+def motion_bands(history: Any, channels: Sequence[Channel], averaging: Any = None
+                 ) -> MotionBands:
+    """The motions of `channels` of one history band by band, and the band
+    the rigid motion is read in, as `rigid_motion` chooses it with no band
+    given. Nothing is refused for a channel that does not move or for too
+    few channels: the amplitudes are drawn whatever they say.
+
+    Raises
+    ------
+    ValueError
+        If the record is too short to hold a band of lines, or a channel
+        holds a sample that is not a number.
+    """
+    pool = _Pool([history], channels, [averaging])
+    edges, found, values = _in_bands(pool, len(channels))
+    band, clear, _why = _rule_band(edges, found, values, 1, pool.spacing, True)
+    return MotionBands(edges, values, pool.spacing, band, clear)
+
+
 def rigid_motion(histories: Sequence[Any], band: tuple[float, float] | None = None, *,
                  records: Sequence[Sequence[int] | None] | None = None,
                  averagings: Sequence[Any] | None = None, turned: bool = True) -> Motion:
@@ -559,23 +621,13 @@ def rigid_motion(histories: Sequence[Any], band: tuple[float, float] | None = No
                          'at least seven are needed to tell six rigid motions from the rest')
     pool = _Pool(histories, channels, list(averagings) if averagings is not None
                  else [None] * len(histories))
-    edges = _candidate_bands(pool)
-    shown = min(len(channels), MOTIONS + 2)
-    found = [_amplitudes(pool.cospectrum(low, high)) for low, high in itertools.pairwise(edges)]
-    values = np.array([amplitudes[:shown] for amplitudes, _v in found]).reshape(-1, shown)
+    edges, found, values = _in_bands(pool, len(channels))
     given = band is not None
     count, without_six = MOTIONS, ''
     if band is None:
-        try:
-            band = _clear_band(edges, values, len(histories))
-        except NotClear as six:
-            translating = _translating_band(
-                edges, values, [vectors[:, :TRANSLATIONS] for _a, vectors in found]
-            ) if turned else None
-            if translating is None:
-                band = _lowest_band(edges, values, pool.spacing)
-            else:
-                band, count, without_six = translating, TRANSLATIONS, str(six)
+        band, clear, why = _rule_band(edges, found, values, len(histories), pool.spacing, turned)
+        if clear == TRANSLATIONS:
+            count, without_six = TRANSLATIONS, why
     low, high = float(band[0]), float(band[1])
     if not 0 <= low < high:
         raise ValueError(f'a band runs from a lower frequency to a higher one, not {low:g} to '

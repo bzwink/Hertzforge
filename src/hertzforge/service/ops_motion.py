@@ -175,21 +175,15 @@ def _scene(title: str, recovered: Any, model: Any = None) -> dict:
     return view
 
 
-def _motions(title: str, bands: Any, values: Any, count: int,
-             band: tuple[float, float] | None, label: str, spacing: float) -> dict:
-    """The evidence the band rests on: the eight largest singular values
-    of the channels' spectra in each narrow band, as the response
-    data's own mode indicator function, relative to the largest, each
-    drawn flat across its band, with `band` marked as `label`. Six stand
-    above the rest where the structure moves as a rigid body, three where
-    it only translates, and a mode shows where the first one rises; the
-    `count` read are drawn as measured.
-
-    The band is dragged on the plot, an edge or the whole of it: the
-    form's Band from and Band to take the new edges and the preview is
-    drawn again from them. An edge stops only midway between two lines
-    `spacing` apart, where the band's edges are taken
-    (`motion_geometry.line_edges`), so the band drawn is the lines read."""
+def singular_values(title: str, bands: Any, values: Any, count: int,
+                    regions: list[dict]) -> dict:
+    """The eight largest singular values of the channels' spectra in each
+    narrow band, as the response data's own mode indicator function,
+    relative to the largest, each drawn flat across its band, with
+    `regions` behind them. Six stand above the rest where the structure
+    moves as a rigid body, three where it only translates, and a mode
+    shows where the first one rises; the `count` read are drawn as
+    measured."""
     edges = np.asarray(bands, dtype=float)
     density = np.asarray(values) / np.sqrt(np.diff(edges))[:, None]
     top = float(density.max()) or 1.0
@@ -197,12 +191,25 @@ def _motions(title: str, bands: Any, values: Any, count: int,
     lines = [v.series(f'Singular value {k + 1}', 'measured' if k < count else 'other', centers,
                       np.maximum(density[:, k] / top, FLOOR), 'steps', edges)
              for k in range(density.shape[1])]
-    drag = v.dragging('project.geometry_from_motion', {}, 'low', 'high')
-    grid = (spacing / 2, spacing) if spacing > 0 else None
-    regions = [] if band is None else [v.region(band[0], band[1], 'span', label, drag, grid=grid)]
     return v.spectrum(title, v.axis('Frequency', 'Hz', 'log'),
                       v.axis('Singular value, of the largest', None, 'log'), lines,
                       regions=regions)
+
+
+def _motions(title: str, bands: Any, values: Any, count: int,
+             band: tuple[float, float] | None, label: str, spacing: float) -> dict:
+    """The evidence the band rests on (`singular_values`), with `band`
+    marked as `label`.
+
+    The band is dragged on the plot, an edge or the whole of it: the
+    form's Band from and Band to take the new edges and the preview is
+    drawn again from them. An edge stops only midway between two lines
+    `spacing` apart, where the band's edges are taken
+    (`motion_geometry.line_edges`), so the band drawn is the lines read."""
+    drag = v.dragging('project.geometry_from_motion', {}, 'low', 'high')
+    grid = (spacing / 2, spacing) if spacing > 0 else None
+    regions = [] if band is None else [v.region(band[0], band[1], 'span', label, drag, grid=grid)]
+    return singular_values(title, bands, values, count, regions)
 
 
 def _not_clear(title: str, error: NotClear) -> list[dict]:

@@ -17,6 +17,14 @@ rings is not the rigid motion. `SETTLING` periods of the narrower of the
 band's lowest edge and its width are left out of the scores at each end;
 the comparison's scoring window is what is left.
 
+With no band given, the band is the one the rigid motion is read in
+(`motion_geometry.motion_bands`): the lowest run of bands of the
+channels' spectra in which six motions, or three translations, stand
+clear of the rest. That run usually starts at the record's first lines,
+where a high-pass filter would ring for longer than the record, so its
+lower edge is kept only where the filter settles within `SETTLES_IN` of
+the record at each end, and the band is otherwise read as a low-pass.
+
 A channel is in the fit that predicts it, so its own error pulls its
 prediction toward itself, and a channel few others can speak for would
 score well whatever it read. Each channel is therefore predicted from
@@ -78,7 +86,14 @@ import numpy as np
 
 from .data import TimeComparison
 from .filters import Filtering, design, threaded_sosfiltfilt
-from .motion_geometry import DEAD, MOTIONS, TRANSLATIONS, motion_channels
+from .motion_geometry import (
+    DEAD,
+    MOTIONS,
+    TRANSLATIONS,
+    MotionBands,
+    motion_bands,
+    motion_channels,
+)
 from .rigid import MassProperties, rigid_body_shapes
 from .time_compare import scores
 from .transform import matrix_at
@@ -112,6 +127,10 @@ TURNS_LITTLE = 0.01
 #: the filter rings at each end of the record for about this many periods of the
 #: narrower of its lowest edge and its width, and that ringing is not rigid motion
 SETTLING = 8.0
+#: a lower edge the band rule chooses is kept only where the filter settles at each end within
+#: this share of the record; one lower than that, as at the record's first lines, is dropped
+#: and the band read as a low-pass
+SETTLES_IN = 0.25
 #: what the two traces of a pair are called in the comparison
 MEASURED, RIGID = 'Measured', 'Rigid body'
 
@@ -170,7 +189,10 @@ class RigidCheck:
     square the rigid motion fitted gives back, and `rotation` the share
     of that rigid motion's amplitude at the sensors that comes from
     rotation about their middle. `notes` say what was left
-    out and what the scores cannot say."""
+    out and what the scores cannot say. `bands` are the channels' motions
+    band by band, the evidence a band is chosen on, None where the record
+    is too short to hold a band of lines, and `chosen` says the band is
+    the one the rule chose."""
 
     comparison: TimeComparison
     channels: tuple[ChannelScore, ...]
@@ -179,6 +201,8 @@ class RigidCheck:
     rigid: float
     rotation: float
     notes: tuple[str, ...] = ()
+    bands: MotionBands | None = None
+    chosen: bool = False
 
     @property
     def scored(self) -> tuple[ChannelScore, ...]:
@@ -213,6 +237,22 @@ def _spread(products: np.ndarray, rows: Sequence[int], shapes: np.ndarray
     return share, told & (apart > STANDS_OUT ** 2 * against)
 
 
+def lowest_edge(length: float) -> float:
+    """The lowest band edge, Hz, at which the filter settles within
+    `SETTLES_IN` of a record `length` seconds long at each end."""
+    return SETTLING / (SETTLES_IN * length)
+
+
+def _settled(band: tuple[float, float], length: float) -> tuple[float | None, float]:
+    """A chosen band as the filter reads it: its lower edge dropped where
+    the filter would take more than `SETTLES_IN` of the record's `length`
+    to settle at each end (`lowest_edge`)."""
+    low, high = band
+    if min(low, high - low) >= lowest_edge(length):
+        return low, high
+    return None, high
+
+
 def _listed(dofs: Sequence[str]) -> str:
     return ', '.join(dofs[:4]) + ' and others' * (len(dofs) > 4)
 
@@ -238,7 +278,9 @@ def rigid_check(history: Any, geometry: Any,
         The geometry to check, holding the channels' nodes.
     band : tuple of (float or None, float or None), optional
         The pass band, Hz: both edges for a band-pass, one for a high- or
-        a low-pass. The history as it stands when omitted; a band below
+        a low-pass, neither for the history as it stands. When omitted,
+        the band the rigid motion stands clear in (`motion_bands`), its
+        lower edge dropped where the filter could not settle; a band below
         the first elastic mode is what a rigid body is read in.
     records : sequence of int, optional
         The records to read, from zero; every record when omitted.
@@ -256,8 +298,9 @@ def rigid_check(history: Any, geometry: Any,
         If the channels are of more than one quantity, a channel has
         more than one record, none is at a node of the geometry, the
         channels do not move, a band edge is not below the Nyquist
-        frequency, or there are too few channels to check one against
-        the others.
+        frequency, there are too few channels to check one against the
+        others, or no band is given and the record is too short to
+        choose one.
     """
     channels, said = motion_channels(history, records)
     notes = list(said)
@@ -283,12 +326,25 @@ def rigid_check(history: Any, geometry: Any,
     shapes = rigid_body_shapes(geometry, MassProperties(point=tuple(middle)))
     phi = np.real(matrix_at(shapes, [channel.dof for channel in channels], 'shapes').values)
 
-    low, high = (None, None) if band is None else (band[0] or None, band[1] or None)
-    in_band = ' in the band' if low is not None or high is not None else ''
     clock = np.asarray(history.abscissa, dtype=float)
     ordinate = np.asarray(history.ordinate)
     chosen = [where[channel.key] for channel in channels]
     finite = np.array([bool(np.isfinite(ordinate[row]).all()) for row in chosen], dtype=bool)
+    readable = [channel for channel, ok in zip(channels, finite, strict=True) if ok]
+    bands = None
+    if readable:
+        try:
+            bands = motion_bands(history, readable)
+        except ValueError:
+            if band is None:
+                raise
+    if band is None and bands is None:
+        raise ValueError('every channel holds a sample that is not a number')
+    if band is None:
+        low, high = _settled(bands.band, float(clock[-1] - clock[0]))
+    else:
+        low, high = band[0] or None, band[1] or None
+    in_band = ' in the band' if low is not None or high is not None else ''
     reasons = {k: 'holds a sample that is not a number' for k in np.flatnonzero(~finite)}
     # The comparison's rows: each channel's trace, and under it what the others give it. A
     # record can be gigabytes, so the traces are copied once, into the even rows, and filtered
@@ -465,4 +521,4 @@ def rigid_check(history: Any, geometry: Any,
                      'rigid motion at the sensors. The scores check how each sensor is turned '
                      'and what it reads, and say little of where it is')
     return RigidCheck(comparison, tuple(made), (low, high), motions, rigid, rotation,
-                      tuple(notes))
+                      tuple(notes), bands, band is None)

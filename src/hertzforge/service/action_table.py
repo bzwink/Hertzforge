@@ -108,7 +108,7 @@ LIVE = frozenset({'project.set_averaging', 'project.set_projection',
 #: since running them changes nothing. Live rows that carry `shows`
 SHOWN_LIVE = frozenset({'project.wavelet', 'project.color_element_shapes',
                         'project.play_element_shapes', 'project.shocks', 'project.cmif',
-                        'project.reciprocal_pairs',
+                        'project.reciprocal_pairs', 'project.rigid_body_check',
                         # a comparison's Scores: it keeps a window only when it is changed
                         'project.set_time_comparison_window'})
 #: forms that open as their object is picked alone, beside the views it draws, so the settings

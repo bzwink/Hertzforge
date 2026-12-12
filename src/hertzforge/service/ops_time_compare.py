@@ -166,13 +166,16 @@ def comparison_stage(data: Any, rows: list[dict], labels: tuple[str, str],
 
 def comparison_views(title: str, data: Any, stations: list[int], labels: tuple[str, str], *,
                      select: dict[str, Any] | None = None,
-                     drag: dict[str, Any] | None = None) -> list[dict]:
+                     drag: dict[str, Any] | None = None,
+                     scored_only: bool = False) -> list[dict]:
     """The reading of a comparison, saved or not: the picked stations'
     traces overlaid with the scoring window marked, every station on the
     3-D stage (`comparison_stage`), the score table, and the summary.
     `labels` name the test's side and the model's, `select` is what
     picking a table row runs, `drag` what dragging the window's edges
-    runs."""
+    runs. With `scored_only` the traces are drawn over the scoring window
+    alone, so what lies outside it (a filter starting up) does not set the
+    axis."""
     from hertzforge.core.time_compare import scores
 
     rows = scores(data)
@@ -184,12 +187,15 @@ def comparison_views(title: str, data: Any, stations: list[int], labels: tuple[s
     # solid in the comparison pair of colors, and several stations each a color of its own,
     # its model dashed in it, which the title then says
     alone = len(stations) == 1
+    clock = np.asarray(data.abscissa)
+    kept = ((clock >= data.start) & (clock <= data.stop) if scored_only
+            else np.ones(clock.shape, bool))
     for k in stations[:DRAWN]:
         a, _i, b, _j = data.pairs[k]
-        lines.append(_trace(f'{data.response_dof[2 * k]} {a}', data.abscissa,
-                            data.ordinate[2 * k]))
-        lines.append(_trace(f'{data.response_dof[2 * k + 1]} {b}', data.abscissa,
-                            data.ordinate[2 * k + 1], follows=len(lines) - 1))
+        lines.append(_trace(f'{data.response_dof[2 * k]} {a}', clock[kept],
+                            np.asarray(data.ordinate[2 * k])[kept]))
+        lines.append(_trace(f'{data.response_dof[2 * k + 1]} {b}', clock[kept],
+                            np.asarray(data.ordinate[2 * k + 1])[kept], follows=len(lines) - 1))
     unit = unit_text(str(data.ordinate_dim[2 * stations[0]]))
     if len(stations) == 1:
         row = rows[stations[0]]
@@ -197,10 +203,11 @@ def comparison_views(title: str, data: Any, stations: list[int], labels: tuple[s
                    if row['trac'] is not None else f'{row["dof"]}: not scored, {row["reason"]}')
     else:
         heading = f'{min(len(stations), DRAWN)} of {len(stations)} picked stations'
-    window = v.region(data.start, data.stop, 'span', 'Scoring window', drag)
+    window = [] if scored_only else [v.region(data.start, data.stop, 'span', 'Scoring window',
+                                               drag)]
     plot = v.spectrum(heading if alone else f'{heading}, {first} solid and {second} dashed',
                       v.axis('Time', 's', 'linear'), v.axis('Amplitude', unit, 'linear'),
-                      lines, link='time', regions=[window])
+                      lines, link='time', regions=window)
     cells = []
     for k, row in enumerate(rows):
         cells.append([str(k + 1), row['dof'], row['quantity'].replace('_', ' '),

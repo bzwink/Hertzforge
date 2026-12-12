@@ -77,7 +77,7 @@
 	import { TransformControls } from 'three/addons/controls/TransformControls.js';
 	import type { Shape3DView } from '$lib/protocol/types';
 	import { AXIS_COLORS, AXIS_HEX } from './pick';
-	import { arrowMatrices, arrowMesh, cubeFaceUnder, drawViewCube, labelPlaces, labelPoints, moveArrows, nodeNow, placeCubeLetters, riddenOffsets, triadScene, turnArrowPaths, turnArrowUnder } from './arrows';
+	import { arrowMatrices, arrowMesh, arrowPicked, cubeFaceUnder, drawViewCube, labelPlaces, labelPoints, moveArrows, nodeNow, placeCubeLetters, riddenOffsets, triadScene, turnArrowPaths, turnArrowUnder } from './arrows';
 	import type { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 	import type { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 	import { fixedWideLines, wideLines } from './wideLines';
@@ -236,6 +236,8 @@
 	let picked = $state<number[]>([]);
 	/** The pickable node under the cursor. */
 	let hoverNode = $state<number | null>(null);
+	/** Whether the pointer is over a DOF arrow an `arrows` pick takes. */
+	let overArrow = $state(false);
 	/** How far a press may move and still be a click, in CSS pixels. */
 	const CLICK_SLOP = 4;
 
@@ -1892,6 +1894,14 @@
 		return nearestEdge(set, screen, visible, x, y);
 	}
 
+	/** The value an `arrows` pick sends for the DOF arrow under (x, y), or null where no arrow there picks anything. */
+	function arrowValue(x: number, y: number): number | null {
+		if (!dofArrows) return null;
+		pointer.set((x / canvasHost.clientWidth) * 2 - 1, -(y / canvasHost.clientHeight) * 2 + 1);
+		raycaster.setFromCamera(pointer, camera);
+		return arrowPicked(dofArrows, raycaster, pick?.values);
+	}
+
 	/** Aim the raycaster through (x, y) and return what it meets on the model's faces. */
 	function aim(x: number, y: number) {
 		pointer.set((x / canvasHost.clientWidth) * 2 - 1, -(y / canvasHost.clientHeight) * 2 + 1);
@@ -1928,6 +1938,11 @@
 			if (row === null) return;
 			picked = picked.includes(row) ? picked.filter((r) => r !== row) : [...picked, row];
 			if (clicks.count && picked.length === clicks.count) commitNodes();
+			return;
+		}
+		if (p.target === 'arrows') {
+			const value = arrowValue(x, y);
+			if (value !== null && p.param) onpick?.({ [p.param]: value });
 			return;
 		}
 		const hit = aim(x, y);
@@ -1977,6 +1992,10 @@
 		if (e.buttons) return;
 		if (pick?.target === 'nodes') {
 			hoverNode = nodeAt(...at(e));
+			return;
+		}
+		if (pick?.target === 'arrows') {
+			overArrow = arrowValue(...at(e)) !== null;
 			return;
 		}
 		// the caption outside picking: once a frame, and only on a model small enough to project
@@ -2058,7 +2077,8 @@
 	<!-- svelte-ignore a11y_no_static_element_interactions (clicks are also the keyboard's: Enter commits, Escape clears) -->
 	<div
 		class="canvas"
-		class:picking={!!pick}
+		class:picking={!!pick && pick.target !== 'arrows'}
+		class:over-arrow={overArrow}
 		data-testid="shape3d-canvas"
 		bind:this={canvasHost}
 		onpointerdown={onPointerDown}
@@ -2334,6 +2354,10 @@
 
 	.canvas.picking {
 		cursor: crosshair;
+	}
+
+	.canvas.over-arrow {
+		cursor: pointer;
 	}
 
 	.axes {

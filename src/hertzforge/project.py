@@ -2609,7 +2609,11 @@ class Project(dict):
             omitted (`geometry_for`).
         band : tuple of (float or None, float or None), optional
             The pass band the history is filtered to, Hz, an edge None
-            for none. The history as it stands when omitted.
+            for none; (None, None) reads the history as it stands. When
+            omitted, the band the rigid motion stands clear in, as Infer
+            Geometry chooses it (`core.motion_geometry.motion_bands`),
+            read as a low-pass where its lower edge is too low for the
+            filter to settle in the record.
         records : sequence of int, optional
             Which of the history's records to read, by index from zero.
             Every record when omitted.
@@ -2619,8 +2623,9 @@ class Project(dict):
         RigidCheck
             Every channel's scores (`core.rigid_check.ChannelScore`), the
             comparison of each channel with its prediction, a
-            `TimeComparison`, how much the structure turns, and the
-            notes.
+            `TimeComparison`, how much the structure turns, the
+            channels' motions band by band that a band is chosen on, and
+            the notes.
 
         Raises
         ------

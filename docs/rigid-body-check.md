@@ -22,14 +22,23 @@ the geometry does not hold is left out and named. Records picked under the histo
 are the ones read.
 
 Band from and Band to are the pass band, in Hz. The filter is the one Filter applies: a
-Butterworth run forward and back, so nothing is shifted in time. Set the band below the first
-elastic mode; a band that reaches into the modes checks the geometry against bending, which no
-geometry gives back. With both left at zero the history is read as it stands.
+Butterworth run forward and back, so nothing is shifted in time. The band has to lie below the
+first elastic mode; a band that reaches into the modes checks the geometry against bending, which
+no geometry gives back. With both left at zero the band is chosen the way Infer Geometry chooses
+it (see [the band](geometry-from-motion.md#the-band) there): the singular values of the channels'
+spectra are taken band by band, and the band read is the lowest run of bands in which six motions
+stand clear of the rest, else one in which three translations do, else the lowest band. Band from
+at zero with Band to set reads everything below Band to.
 
 The filter rings at both ends of the record, more when the record holds much above the band, and
 the ringing is not rigid motion. Eight periods of the narrower of the band's lower edge and its
 width are left out of the scores at each end: one second at each end for 8 to 60 Hz. A record too
-short to leave anything is refused.
+short to leave anything is refused. A chosen band whose lower edge would take more than a quarter
+of the record to settle at each end is read without its lower edge, and the reading says so.
+
+The singular values are drawn with the band read marked on them. Drag the band, or either of its
+edges, to read another; the form's fields follow the drag. An edge let go is held at or above the
+lowest edge the filter settles at in the record.
 
 ## The scores
 
@@ -67,16 +76,31 @@ so.
 
 ## The reading
 
-Two bar plots, one of TRAC and one of sTRAC, have a bar for each channel with the limits drawn.
-Under them are the measured trace of one channel over its prediction, with the part scored
-marked, and the scores as a table. Pick a row of the table to draw that channel.
+The reading is drawn as soon as Rigid Check is chosen, and again after each change to the form.
+It shows the geometry with an arrow at each channel along the DOF it reads, colored by the score
+Color by names. Not given is the default: a wrong gain, a reversed sign and content the rigid
+motion does not give (a sensor turned or out of place, a mount that rattles) all raise it, while
+sTRAC stays near 1 for the last of these and TRAC near 1 for the first two. The color scale is
+the app's one scale, with the worst end bright: a channel that reads right is dark and the ones
+to look at are yellow.
 
-A channel with no score draws no bar, and its note says why: it does not move in the band, it
+- Not given runs from 0 to the largest share not given under 100 %, and never less than 20 %. A
+  reversed channel, 200 % not given, is yellow and does not stretch the scale.
+- sTRAC is drawn as how far the channel's sTRAC is from 1, from 0 out to the
+  farthest channel less than 1 away, and never less than 0.05. A reversed channel, 2 away, is
+  yellow and does not stretch the scale.
+- TRAC runs from 1 down to 0.
+
+Click an arrow to draw that channel: its arrow is drawn longer, and the plot below the singular
+values shows its measured trace over its prediction across the part scored. The scores follow as
+a table, and picking a row of the table draws that channel too.
+
+A channel with no score is drawn gray, and its note says why: it does not move in the band, it
 holds a sample that is not a number, or no other channel reads the motion it reads. A channel
 that the rigid motion gives less than a tenth of what it gives the strongest channel has its
-scores in the table and is not judged by them. What such a channel reads is mostly what the
-structure does besides its rigid motion, so it scores low without being wrong. A channel across
-the only axis a table test shook is the usual case.
+scores in the table but is drawn gray and not judged by them. What such a channel reads is mostly
+what the structure does besides its rigid motion, so it scores low without being wrong. A channel
+across the only axis a table test shook is the usual case.
 
 The summary gives the band, the stretch scored, how many channels were judged, how many of the
 six rigid motions the sensors read, how much of the channels' mean square is rigid, and how much
@@ -102,10 +126,13 @@ import hertzforge
 
 project = hertzforge.Project.open('test.hforge')
 check = project.rigid_body_check('Run 1', 'Test Geometry', band=(8.0, 60.0))
+print(check.band, check.chosen)  # the band read, and whether it was the chosen one
 for channel in check.channels:
     print(channel.dof, channel.trac, channel.strac, channel.off or channel.reason)
 print(check.rotation, check.notes)
 ```
 
 `check.comparison` holds each scored channel's measured trace and its prediction as a time
-comparison, the object TRAC / Overlay makes.
+comparison, the object TRAC / Overlay makes, and `check.bands` the singular values band by band
+the band was chosen on. With no `band` the chosen band is read; `band=(None, None)` reads the
+history as it stands.

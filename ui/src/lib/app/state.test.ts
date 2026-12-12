@@ -228,6 +228,23 @@ describe('a drag in a reading', () => {
 	});
 });
 
+describe('a row picked in a reading\'s table', () => {
+	it('leaves the form holding what the answered 3-D view says is picked, so a field changed next keeps it', async () => {
+		// Rigid Body Check: a channel picked in the scores, then Color by changed, still draws that channel
+		const { app, a } = make();
+		await a.perform(row(addBlock), column);
+		await a.run();
+		const stub = app.analysis as unknown as { request: (method: string, params: Sent) => Promise<unknown> };
+		stub.request = async (_method, params) => ({
+			views: [{ view: 'shape3d', title: 'stage', pick: { op: params.op, params: { ...params.params }, target: 'arrows', param: 'x', values: [1, 2] } }]
+		});
+		a.reading = { title: 'r', views: [{ view: 'shape3d', title: 'stage' } as unknown as View, { view: 'table', title: 'scores', columns: [], rows: [] } as unknown as View] };
+		await a.pickReadingRow({ op: addBlock.id, params: { ...a.currentValues }, param: 'x', column: 0 } as never, '3');
+		expect(a.currentValues.x).toBe(3);
+		expect(a.reading!.views[1].view).toBe('table');
+	});
+});
+
 describe('a span dragged on a preview', () => {
 	// Brandon, 2026-11-29: a limit the plot shows is set by dragging it on the plot.
 	const inferGeometry = {

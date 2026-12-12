@@ -322,7 +322,8 @@
             "tails": {"$ref": "#/$defs/arrayRef"}, "directions": {"$ref": "#/$defs/arrayRef"},
             "axes": {"$ref": "#/$defs/arrayRef"}, "length": {"type": "number", "minimum": 0},
             "labels": {"type": "array", "items": {"type": "string"}}, "inward": {"$ref": "#/$defs/arrayRef"},
-            "follow": {"$ref": "#/$defs/arrayRef"}, "lengths": {"$ref": "#/$defs/arrayRef"}
+            "follow": {"$ref": "#/$defs/arrayRef"}, "lengths": {"$ref": "#/$defs/arrayRef"},
+            "colors": {"$ref": "#/$defs/arrayRef"}
           }
         },
         "bodies": {
@@ -418,7 +419,8 @@
           "properties": {
             "op": {"type": "string"},
             "params": {"type": "object"},
-            "target": {"enum": ["point", "nodes", "faces"]},
+            "target": {"enum": ["point", "nodes", "faces", "arrows"]},
+            "values": {"type": "array", "items": {"type": "integer", "minimum": 0}},
             "hint": {"type": "string"},
             "ids": {"type": "array", "items": {"type": "integer"}},
             "count": {"type": "integer", "minimum": 0},

@@ -224,7 +224,8 @@ def dragging(op: str, params: dict[str, Any], low: str, high: str | None = None,
     return out
 
 
-def picking(op: str, params: dict[str, Any], target: Literal['point', 'nodes', 'faces'],
+def picking(op: str, params: dict[str, Any],
+            target: Literal['point', 'nodes', 'faces', 'arrows'],
             hint: str, **fields: Any) -> dict[str, Any]:
     """What a click in a `shape3d` view does: run `op` with `params` and
     what was clicked. A 'point' click sends the place it lands as `x`, `y`
@@ -235,6 +236,8 @@ def picking(op: str, params: dict[str, Any], target: Literal['point', 'nodes', '
     toggles the surface its
     triangle belongs to (`faces`, one owner a triangle, -1 for none): a
     surface in `kept` is named in the `out` param, any other in `back`.
+    An 'arrows' click picks the view's DOF arrow under it and sends that
+    arrow's entry of `values` (0: it picks nothing) as `param`.
     `hint` says what a click does."""
     out: dict[str, Any] = {'op': op, 'params': dict(params), 'target': target, 'hint': hint}
     for key, value in fields.items():
