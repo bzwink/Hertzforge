@@ -189,8 +189,9 @@ Every control run leaves a run folder in the data folder (`docs/run-folder.md`).
 
 ## Unsigned Builds
 
-The Windows and Linux builds are not signed, and neither is a Mac build from `build.sh` alone. What a
-user sees because of it:
+A build from `build.sh` alone is not signed on any system, and the Linux installers are never signed.
+The Mac images and the Windows installer CI makes for a release are signed (see Signing on the
+Runners). What a user sees of an unsigned build:
 
 - **macOS.** An unsigned build is signed ad hoc (no developer identity), which Apple silicon requires
   before it will start an app at all. A downloaded copy is refused the first time it is opened, with a
@@ -198,7 +199,8 @@ user sees because of it:
   Security, Open Anyway (on older macOS versions, Open from the Finder's context menu does the same).
   The images CI makes are signed and notarized, so this does not apply to them.
 - **Windows.** SmartScreen warns about an unrecognized app; More info, then Run anyway, installs it.
-  The installer is per user, with no administrator prompt. The app uses the system's WebView2
+  A signed installer names its publisher instead; SmartScreen may still warn about a newly signed
+  release until enough people have run it. The installer is per user, with no administrator prompt. The app uses the system's WebView2
   runtime, present on Windows 11 and current Windows 10; where it is missing, the installer
   downloads it, which needs a network that one time.
 - **Linux.** Nothing is signed; the AppImage needs to be made executable.
@@ -228,8 +230,33 @@ and the image. Pushing a tag `v*` also publishes a GitHub release with the two i
 Linux installers, and their `SHA256SUMS` on it, once every one of them has built, and then starts
 `release.yml`. A run started by hand on main builds the same images as a test and leaves them as
 artifacts for 14 days. A push to `feature/desktop-app` on a maintainer's fork still builds the images,
-unsigned, because a fork has no certificate. Windows and Linux stay unsigned;
-their installers are on the release beside the Mac images.
+unsigned, because a fork has no certificate. Linux stays unsigned; its installers are on the release
+beside the Mac images and the Windows installer.
+
+The Windows installer is signed with Azure Artifact Signing, Microsoft's hosted signing service. The
+certificate is issued to the maintainer whose identity the service validated, and that name is the
+publisher Windows shows. The `windows` job builds the app with `build.sh --no-bundle`, signs in to
+Azure, and then `desktop/packaging/bundle_windows.sh --sign` packages it. That script fetches
+Microsoft's signing client (the dlib that `signtool` hands each file to) and gives Tauri a sign
+command, so `tauri bundle` signs the app, the control service, every `.exe` and `.dll` of the bundled
+Python that is not already signed, NSIS's plugins, the uninstaller and the installer. Every signature
+is SHA-256 with an RFC 3161 timestamp from `http://timestamp.acs.microsoft.com`: the service's
+certificates last three days, and the timestamp keeps a signature valid after its certificate
+expires. `desktop/packaging/verify_windows.ps1 -Require` then unpacks the installer with 7-Zip and
+fails the job unless the installer and every `.exe` and `.dll` in it carry a valid, timestamped
+signature as Windows reads it. The job summary gives the count by signer, so the signatures a
+release uses are on record. An unsigned build runs the same script without `-Require`, as a report.
+The Windows build makes no update archive, so there is no updater signature to keep in step with
+the signed installer.
+
+The job signs in through OIDC, with no stored password: a user-assigned managed identity trusts a
+federated credential whose subject is
+`repo:Hertzforge@350875727/Hertzforge@1441280229:environment:release` (the repository uses GitHub's
+ID-based subjects), so only a job of this repository in the `release` environment can sign in as
+it. Its one role is Artifact Signing Certificate Profile Signer on the signing account. The
+account, its endpoint and the certificate profile are named in the workflow, since none of them
+grants anything. A tag's build fails when the identity is not set; any other build without it,
+including a fork's, makes an unsigned installer and says so in the job summary.
 
 The credentials are secrets of the `release` environment, which admits only `v*` tags and main, so a
 workflow on another branch cannot read them. An admin of the repository can change that rule. The
@@ -240,7 +267,10 @@ maintainer who owns the certificate sets them from their own terminal; no agent 
 - `MACOS_CERTIFICATE_PASSWORD`: that password;
 - `NOTARY_APPLE_ID` and `NOTARY_PASSWORD`: the Apple ID and an app-specific password made for the
   runners alone, so it can be revoked without touching the one on the developer's Mac;
-- `NOTARY_TEAM_ID`: the team the certificate belongs to.
+- `NOTARY_TEAM_ID`: the team the certificate belongs to;
+- `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`: the managed identity the
+  Windows job signs in as, its directory, and the subscription that holds the signing account. They
+  name the identity and grant nothing by themselves.
 
 `desktop/packaging/ci_signing.sh` puts the certificate in a keychain of the job's own, and the runner is
 thrown away after the job.
@@ -285,13 +315,14 @@ the newest release, and is refused otherwise, which fails the run. `scripts/rele
 `scripts/bump_version.py` refuse such a version by the same rule before the pull request is opened. For a version to release, the workflow makes the
 annotated tag `v<version>` on the commit and starts the desktop workflow on it by name, since a tag
 made with a workflow's own token starts no workflow. The tag carries no maintainer's signature; what
-a user installs is signed further on, the Mac apps with the Developer ID certificate and the update
-archives with the updater's key. The `release tags` ruleset lets anyone with write access create a
+a user installs is signed further on, the Mac apps with the Developer ID certificate, the Windows
+installer through Azure Artifact Signing, and the update archives with the updater's key. The `release tags` ruleset lets anyone with write access create a
 `v*` tag and only the maintainers move or delete one, so a release's tag is made once and stays. A
 maintainer who pushes a tag `v<version>` by hand starts the same build.
 
 The desktop workflow builds, signs and
-notarizes both Mac images, builds the Windows and Linux installers, renames them
+notarizes both Mac images, builds and signs the Windows installer, builds the Linux installers,
+renames them
 `Hertzforge-macOS-AppleSilicon.dmg`, `Hertzforge-macOS-Intel.dmg`, `Hertzforge-Windows-x64-setup.exe`,
 `Hertzforge-Linux-x64.AppImage` and `Hertzforge-Linux-x64.deb`, and publishes the release with them, their
 `SHA256SUMS` and, when the updater key is set, the update archives and `latest.json`. It waits for
