@@ -3,13 +3,14 @@ name: desktop
 # The desktop app (desktop/, docs/desktop-app.md): its own lint, tests and
 # dependency checks, and its installers for macOS, Windows and Linux. It is not a
 # required check. A run on a tag v* builds them and, once every one has built,
-# publishes a release with all of them on it (the macOS images signed) and starts
+# publishes a release with all of them on it (the macOS images and the Windows
+# installer signed) and starts
 # release.yml. The tag workflow (tag.yml) starts that run by name when a version
 # lands on main, since the tag it makes with its own token starts no workflow; a
 # tag a maintainer pushes starts it too. A run started by hand on main builds them
 # as a test and publishes nothing; its images are artifacts, for a maintainer to
 # try. A push to the desktop branch on a maintainer's fork builds them too,
-# unsigned: a fork has no certificate.
+# unsigned: a fork has no certificate and no signing identity.
 on:
   push:
     branches: [feature/desktop-app]
@@ -67,7 +68,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-latest, bundles: nsis, name: windows-x64}
           # The oldest supported Ubuntu runner, so the .deb and the AppImage start
           # on the distributions newer than the one that built them.
           - {os: ubuntu-22.04, bundles: 'deb,appimage', name: linux-x64}
@@ -99,7 +99,7 @@ jobs:
           {
             echo "## ${{ matrix.name }}"
             find target/release/bundle -maxdepth 2 -type f \
-              \( -name '*-setup.exe' -o -name '*.deb' -o -name '*.AppImage' \) \
+              \( -name '*.deb' -o -name '*.AppImage' \) \
               -exec du -h {} \;
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
@@ -108,9 +108,88 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            target/release/bundle/nsis/*-setup.exe
             target/release/bundle/deb/*.deb
             target/release/bundle/appimage/*.AppImage
+
+  # Windows has a job of its own for the `release` environment, which holds the Azure
+  # identity the installer is signed with (docs/desktop-app.md). The app is built
+  # first and packaged after the sign-in, so the sign-in is not there while the build
+  # runs what it downloaded. The identity is a managed identity that trusts only a
+  # job in this repository's `release` environment (OIDC, no stored password); the
+  # three secrets only name it. A tag's build fails without them; any other build
+  # without them, a fork's among them, makes an unsigned installer.
+  windows:
+    runs-on: windows-latest
+    environment: release
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      ARTIFACT_SIGNING_ENDPOINT: https://cus.codesigning.azure.net
+      ARTIFACT_SIGNING_ACCOUNT: hertzforge
+      ARTIFACT_SIGNING_PROFILE: hertzforge-public
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the toolchain rust-toolchain.toml names
+        run: rustup toolchain install --no-self-update
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - name: Build the app
+        run: bash desktop/packaging/build.sh --no-bundle
+      - name: Whether to sign
+        id: signing
+        env:
+          HAS_IDENTITY: ${{ secrets.AZURE_CLIENT_ID != '' }}
+        run: |
+          if [ "$GITHUB_REPOSITORY" = Hertzforge/Hertzforge ] && [ "$HAS_IDENTITY" = true ]; then
+            echo "sign=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "A release's installer is signed, and the Azure identity is not set" >&2
+            exit 1
+          else
+            echo "sign=false" >> "$GITHUB_OUTPUT"
+            echo "No Azure identity: the Windows installer is unsigned" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      # The signing client runs on .NET 10.
+      - uses: actions/setup-dotnet@v6
+        if: steps.signing.outputs.sign == 'true'
+        with:
+          dotnet-version: '10.0.x'
+      - uses: azure/login@v3
+        if: steps.signing.outputs.sign == 'true'
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: The installer, signed
+        if: steps.signing.outputs.sign == 'true'
+        run: bash desktop/packaging/bundle_windows.sh --sign
+      - name: The installer, unsigned
+        if: steps.signing.outputs.sign != 'true'
+        run: bash desktop/packaging/bundle_windows.sh
+      - name: Signatures
+        shell: pwsh
+        run: |
+          $installer = Get-Item target/release/bundle/nsis/*-setup.exe
+          if ('${{ steps.signing.outputs.sign }}' -eq 'true') {
+            ./desktop/packaging/verify_windows.ps1 $installer.FullName -Require
+          } else {
+            ./desktop/packaging/verify_windows.ps1 $installer.FullName
+          }
+      - name: Size
+        run: du -h target/release/bundle/nsis/*-setup.exe | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hertzforge-windows-x64
+          if-no-files-found: error
+          retention-days: 14
+          path: target/release/bundle/nsis/*-setup.exe
 
   # One job per architecture, each on a runner of that architecture. The `release`
   # environment holds the signing secrets and admits only a v* tag or main, so a
@@ -191,7 +270,7 @@ jobs:
   # other workflow, so release.yml, the PyPI upload, is started here by name.
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [macos, installers]
+    needs: [macos, windows, installers]
     runs-on: ubuntu-latest
     permissions:
       contents: write
