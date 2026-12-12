@@ -2139,16 +2139,7 @@ impl Actor {
                 match self.stop.clone() {
                     Some((outcome, _)) => self.end(outcome, "stopped", None, None, ramp),
                     None => {
-                        let words = match self.plan.config.end_s() {
-                            Some(s) => format!(
-                                "Test complete: the schedule ran its {} s of test time and the \
-                                 drive ramped down with the controlled stop.",
-                                num(super::config::round(s, 1))
-                            ),
-                            None => "Test complete: the schedule finished and the drive ramped \
-                                     down with the controlled stop."
-                                .to_owned(),
-                        };
+                        let words = completed_words(self.plan.config.end_s(), self.view.elapsed_s);
                         // The scheduler's end ramps the drive down inside the batch
                         // it finishes on: its length on the station's clock is that
                         // batch's, to within one batch.
@@ -2915,13 +2906,56 @@ fn frequency_figures(
     }
 }
 
+/// The end message of a run the schedule completed. The planned test time is
+/// the plan's; a run that reached its end sooner (a sweep reversed near an edge
+/// counts the edge it reaches as a sweep, so the sweeps target can be met early)
+/// says how long it actually ran, not the plan's figure.
+fn completed_words(planned_s: Option<f64>, ran_s: Option<f64>) -> String {
+    let tail = "and the drive ramped down with the controlled stop.";
+    match (planned_s, ran_s) {
+        (Some(p), Some(r)) if (p - r).abs() > 0.5_f64.max(0.02 * p) => format!(
+            "Test complete: the schedule finished after {} s of test time ({} s planned) {tail}",
+            num(super::config::round(r, 1)),
+            num(super::config::round(p, 1))
+        ),
+        (Some(p), _) => format!(
+            "Test complete: the schedule ran its {} s of test time {tail}",
+            num(super::config::round(p, 1))
+        ),
+        (None, _) => format!("Test complete: the schedule finished {tail}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
     //! The run thread on the controller as it is before the law seam (its two
     //! configuration fields left out): the whole path from start to the end, the
     //! controlled stop, the abort, the review hold, the sweep verbs and the refusals.
 
     use super::*;
+
+    #[test]
+    fn a_completed_run_says_how_long_it_ran_when_that_is_not_the_plan() {
+        // Red before: a sweep reversed twice near its start edge met its sweeps
+        // target 3.5 s in and the end read "ran its 33.2 s of test time".
+        assert_eq!(
+            completed_words(Some(33.2), Some(3.503)),
+            "Test complete: the schedule finished after 3.5 s of test time (33.2 s planned) and \
+             the drive ramped down with the controlled stop."
+        );
+        assert_eq!(
+            completed_words(Some(33.2), Some(33.19)),
+            "Test complete: the schedule ran its 33.2 s of test time and the drive ramped down \
+             with the controlled stop."
+        );
+        assert_eq!(
+            completed_words(None, Some(12.0)),
+            "Test complete: the schedule finished and the drive ramped down with the controlled \
+             stop."
+        );
+    }
+
     use crate::station::DriverScanner;
     use serde_json::json;
 

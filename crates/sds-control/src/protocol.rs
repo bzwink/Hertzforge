@@ -87,6 +87,31 @@ impl MethodError {
             .with_detail(json!({"param": param}))
     }
 
+    /// `bad_params` for the first member of `params` that is not in `allowed`.
+    /// Used by the methods whose map gives a closed params object, so a
+    /// misspelled member (`dryrun`, `override_ak`) is refused rather than
+    /// silently ignored and the call carried out as if it were absent.
+    pub fn only_params(params: &Map<String, Value>, allowed: &[&str]) -> Result<(), MethodError> {
+        match params.keys().find(|k| !allowed.contains(&k.as_str())) {
+            None => Ok(()),
+            Some(k) => Err(MethodError::bad_params(
+                k,
+                format!(
+                    "\"{k}\" is not a parameter of this call; it takes {}",
+                    if allowed.is_empty() {
+                        "none".to_string()
+                    } else {
+                        allowed
+                            .iter()
+                            .map(|a| format!("\"{a}\""))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }
+                ),
+            )),
+        }
+    }
+
     pub fn bad_request(message: impl Into<String>) -> MethodError {
         MethodError::new(ErrorCode::BadRequest, message)
     }

@@ -383,7 +383,15 @@ async fn manual_levels_mode_and_the_controlled_stop() {
     assert_eq!(e["reason"], "wrong_state", "no level before the run drives");
     c.ok("random.start", json!({})).await;
     c.wait_phase("engaged", LONG).await;
-    // A step is taken from the level the loop runs at, so let the soft start arrive.
+    // A step in the soft start's climb is taken from the level commanded (the
+    // start level), not from the level the climb has reached; a second step
+    // before the first has arrived adds to it.
+    let r = c.ok("random.level", json!({"delta_db": 1})).await;
+    assert_eq!(r["level_db"], -8, "{r}");
+    let r = c.ok("random.level", json!({"delta_db": 1})).await;
+    assert_eq!(r["level_db"], -7, "{r}");
+    let r = c.ok("random.level", json!({"to_db": -9})).await;
+    assert_eq!(r["level_db"], -9, "{r}");
     c.wait_for("the soft start at -9 dB", LONG, |e| {
         e.topic() == "random.live"
             && e.data()["level_db"]
@@ -1737,4 +1745,55 @@ fn a_law_fault_end_carries_its_trip_and_validates() {
     let mut bad_reason = end.clone();
     bad_reason["trip"]["reason"] = json!("tired");
     assert!(schema.check(&bad_reason, Some("runEnd")).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_member_the_call_does_not_take_is_refused_not_ignored() {
+    let svc = Service::with_options(options(
+        no_driver(),
+        2.0,
+        Duration::from_secs(30),
+        Duration::from_secs(5),
+    ));
+    let addr = serve(svc).await;
+    let mut c = Client::connect(addr).await;
+    let config = sim_config("manual", json!([{"db": -6, "dwell_s": 1}, {"db": 0}]), 60.0);
+    configured(&mut c, config.clone()).await;
+
+    // A misspelled dry_run must not configure for real.
+    let mut other = config.clone();
+    other["acquisition"]["n_avg"] = json!(8);
+    let e = c
+        .refused("random.configure", json!({"config": other, "dryrun": true}))
+        .await;
+    assert_eq!(e["reason"], "bad_params", "{e}");
+    assert_eq!(e["detail"]["param"], "dryrun", "{e}");
+    let held = c.ok("random.config", json!({})).await;
+    assert_eq!(
+        held["config"]["acquisition"]["n_avg"],
+        config["acquisition"]["n_avg"]
+    );
+
+    // A misspelled acknowledgement must not arm as if none was sent.
+    let e = c.refused("random.arm", json!({"override_ak": "x"})).await;
+    assert_eq!(e["reason"], "bad_params", "{e}");
+    assert_eq!(e["detail"]["param"], "override_ak", "{e}");
+
+    for (method, params) in [
+        ("random.level", json!({"delta_db": 1, "step": 1})),
+        ("random.mode", json!({"mode": "auto", "now": true})),
+        ("random.log", json!({"since": 0, "limit": 5})),
+        ("random.subscribe", json!({"default": true, "rate": 5})),
+        ("sine.jog", json!({"delta": 1})),
+        ("sine.goto", json!({"hz": 100, "now": true})),
+        ("sine.mode", json!({"mode": "manual", "x": 1})),
+        ("sine.level", json!({"delta_db": 1, "step": 1})),
+        ("sine.arm", json!({"override_ak": "x"})),
+        ("sine.profile.import", json!({"text": "", "units": "g"})),
+    ] {
+        let e = c.refused(method, params).await;
+        assert_eq!(e["reason"], "bad_params", "{method}: {e}");
+    }
+    // The members a call does take still go through.
+    c.ok("random.log", json!({"since": 0})).await;
 }

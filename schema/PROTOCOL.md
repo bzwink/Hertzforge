@@ -1892,7 +1892,7 @@ plain words: it never names a protocol method.
 
 | `reason` | `code` | Cause | `detail` |
 |---|---|---|---|
-| `bad_params` | `bad_request` | A parameter is missing, of the wrong type, or not one of its stated values | `param` |
+| `bad_params` | `bad_request` | A parameter is missing, of the wrong type, or not one of its stated values; or, on a Random or Sine method whose params the map closes (`additionalProperties: false`), a member the call does not take | `param` |
 | `not_controller` | `refused` | A method that changes the station, the table or the run (other than `random.stop` and `random.abort`), from a connection that does not hold control | `holder` (null when nobody does) |
 | `controller_held` | `refused` | `session.claim` while another connected client holds control | `holder` |
 | `run_active` | `refused` | The call would change what a live run (armed, running, holding for review or stopping) depends on, or start a second run | `run_id` |
@@ -5019,7 +5019,9 @@ equals the ceiling, so a drive held at the ceiling aborts the run), `tracking_la
   compression's rate limit plus 0.3 s (0.97 s at `fast`, 2.3 s at `slow`), the band, servo-fault and kinematic
   aborts are off and only the drive ceiling and the drive abort bound the drive, while the
   response comes onto the band at the new frequency.
-- **A step test's step** to its next frequency holds the drive in force and keeps the band,
+- **A step test's step** to its next frequency moves the drive in force by the ratio the
+  identification predicts between the two frequencies (where it is trusted at both; otherwise
+  the drive is not moved), holds it there and keeps the band,
   servo-fault and kinematic aborts off for the drive-to-response lag the identification
   measured plus three of the tracking filter's settling times at the new frequency (0.68 s
   at 48.6 Hz on a 10 % filter and an 82 ms lag): the filters read the old frequency's

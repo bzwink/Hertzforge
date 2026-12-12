@@ -524,6 +524,14 @@ fn acceptance_d_envelope_abort_on_unfillable_antiresonance() {
         "expected an envelope trip, got {:?}",
         trip.kind
     );
+    // The ceiling is what kept the band short, and the trip says so.
+    let hertzforge_random::TripKind::Envelope {
+        ceiling_held_vrms, ..
+    } = trip.kind
+    else {
+        unreachable!()
+    };
+    assert_eq!(ceiling_held_vrms, Some(UNFILLABLE_NULL_CEILING_VRMS));
 }
 
 #[test]

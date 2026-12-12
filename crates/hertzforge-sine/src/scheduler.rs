@@ -637,6 +637,9 @@ pub struct StepSine {
     idx: usize,
     step_elapsed_s: f64,
     step_cycles: f64,
+    /// Test seconds over every step so far (holds excluded): the run's clock,
+    /// where `step_elapsed_s` restarts at each step.
+    elapsed_s: f64,
     held: bool,
     done: bool,
 }
@@ -690,6 +693,7 @@ impl StepSine {
             idx: 0,
             step_elapsed_s: 0.0,
             step_cycles: 0.0,
+            elapsed_s: 0.0,
             held: false,
             done: false,
         })
@@ -726,6 +730,7 @@ impl StepSine {
         }
         let f = self.ladder[self.idx];
         self.step_elapsed_s += dt;
+        self.elapsed_s += dt;
         self.step_cycles += f * dt;
         let met = match self.step_dwell(self.idx) {
             Some(DwellFor::Seconds(s)) => self.step_elapsed_s >= s,
@@ -759,6 +764,11 @@ impl StepSine {
     /// Current step frequency, Hz.
     pub fn freq_hz(&self) -> f64 {
         self.ladder[self.idx]
+    }
+
+    /// Test seconds over every step so far, holds excluded. Never goes back.
+    pub fn elapsed_s(&self) -> f64 {
+        self.elapsed_s
     }
 
     pub fn done(&self) -> bool {
